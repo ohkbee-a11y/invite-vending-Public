@@ -67,21 +67,56 @@ interface DrawnResult {
   joinUrl?: string;
 }
 
-function saveDrawnResult(d: DrawnResult | null) {
+interface DrawnStore {
+  date: string;
+  byService: Partial<Record<ServiceId, DrawnResult>>;
+  last?: ServiceId;
+}
+
+function loadDrawnStore(): DrawnStore {
   try {
-    if (d) localStorage.setItem(DRAWN_KEY, JSON.stringify({ date: todayKey(), drawn: d }));
-    else localStorage.removeItem(DRAWN_KEY);
+    const raw = localStorage.getItem(DRAWN_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as DrawnStore & { drawn?: DrawnResult };
+      if (parsed.date === todayKey()) {
+        // 예전 형식({ drawn })도 읽어서 슬롯별 저장으로 옮긴다.
+        if (parsed.byService) return parsed;
+        if (parsed.drawn?.link) {
+          return {
+            date: parsed.date,
+            byService: { [parsed.drawn.service]: parsed.drawn },
+            last: parsed.drawn.service,
+          };
+        }
+      }
+    }
+  } catch {}
+  return { date: todayKey(), byService: {} };
+}
+
+function saveDrawnResult(d: DrawnResult | null, service?: ServiceId) {
+  try {
+    const store = loadDrawnStore();
+    if (d) {
+      store.byService[d.service] = d;
+      store.last = d.service;
+    } else if (service) {
+      delete store.byService[service];
+      if (store.last === service) store.last = undefined;
+    } else {
+      localStorage.removeItem(DRAWN_KEY);
+      return;
+    }
+    localStorage.setItem(DRAWN_KEY, JSON.stringify(store));
   } catch {}
 }
 
-function loadDrawnResult(): DrawnResult | null {
-  try {
-    const raw = localStorage.getItem(DRAWN_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { date: string; drawn: DrawnResult };
-    if (parsed.date === todayKey() && parsed.drawn?.link) return parsed.drawn;
-  } catch {}
-  return null;
+function loadDrawnResult(service?: ServiceId): DrawnResult | null {
+  const store = loadDrawnStore();
+  if (service) return store.byService[service] ?? null;
+  if (store.last) return store.byService[store.last] ?? null;
+  const values = Object.values(store.byService);
+  return values.length > 0 ? values[values.length - 1] : null;
 }
 
 function formatTime(iso: string): string {
@@ -110,6 +145,7 @@ export default function Home() {
   const [drawing, setDrawing] = useState<ServiceId | null>(null);
   const [drawn, setDrawn] = useState<DrawnResult | null>(null);
   const [showDrawn, setShowDrawn] = useState(false);
+  const [notice, setNotice] = useState<{ title: string; body: string } | null>(null);
   const drawnRef = useRef<HTMLElement | null>(null);
   const [drawError, setDrawError] = useState("");
 
@@ -172,16 +208,19 @@ export default function Home() {
   async function handleDraw(service: ServiceId) {
     const record = loadDrawRecord();
     if (record.slots[service]) {
-      const last = loadDrawnResult();
-      if (last && last.service === service) {
-        setDrawn(last);
+      const saved = loadDrawnResult(service);
+      if (saved) {
+        setDrawn(saved);
         setShowDrawn(true);
         setDrawError("");
         return;
       }
-      setDrawError(
-        `${serviceName(service)} 초대장은 오늘 이미 뽑았어요. 슬롯당 하루 1번만 뽑을 수 있어요.`,
-      );
+      // 예전 버전에서 뽑아 저장된 결과가 없는 경우: 화면 위쪽 오류 문구만으로는
+      // 안 보이므로 팝업으로 안내한다.
+      setNotice({
+        title: `${serviceName(service)} 초대장은 오늘 이미 뽑았어요`,
+        body: "이 브라우저에 저장된 뽑기 결과가 없어서 초대장을 다시 보여드릴 수 없어요. 슬롯당 하루 1번만 뽑을 수 있으니, 내일 다시 뽑아 주세요.",
+      });
       return;
     }
     if (!window.confirm(`${serviceName(service)} 초대장을 뽑을까요? 뽑으면 바로 사용 처리돼요.`)) return;
@@ -236,8 +275,8 @@ export default function Home() {
       });
       const data = await res.json();
       if (!res.ok) {
+        saveDrawnResult(null, drawn.service);
         setDrawn(null);
-        saveDrawnResult(null);
         setShowDrawn(false);
         throw new Error(data.error ?? "다시 뽑기에 실패했어요.");
       }
@@ -648,16 +687,32 @@ export default function Home() {
                 <p style={styles.serial}>{extractMuseCode(drawn.code ?? drawn.link) ?? drawn.code ?? drawn.link}</p>
                 <p style={styles.drawnLink}><a href={drawn.joinUrl ?? MUSE_JOIN_URL} target="_blank" rel="noreferrer">{drawn.joinUrl ?? MUSE_JOIN_URL}</a></p>
                 <button style={styles.primaryButton} onClick={() => navigator.clipboard?.writeText(extractMuseCode(drawn.code ?? drawn.link) ?? drawn.code ?? drawn.link)}>코드 복사</button>
+                <a href={drawn.joinUrl ?? MUSE_JOIN_URL} target="_blank" rel="noreferrer" style={{ ...styles.primaryButton, display: "block", textAlign: "center", textDecoration: "none", boxSizing: "border-box" }}>가입하러 가기</a>
               </>
             ) : (
               <>
                 <p style={styles.muted}>이 링크를 바로 사용해 주세요. 닫아도 오늘 안에는 화면 위쪽에서 다시 볼 수 있어요.</p>
                 <p style={styles.drawnLink}>{/^https?:\/\//.test(drawn.link) ? <a href={drawn.link} target="_blank" rel="noreferrer">{drawn.link}</a> : drawn.link}</p>
                 <button style={styles.primaryButton} onClick={() => navigator.clipboard?.writeText(drawn.link)}>링크 복사</button>
+                {/^https?:\/\//.test(drawn.link) && (
+                  <a href={drawn.link} target="_blank" rel="noreferrer" style={{ ...styles.primaryButton, display: "block", textAlign: "center", textDecoration: "none", boxSizing: "border-box" }}>가입하러 가기</a>
+                )}
               </>
             )}
             <button style={{ ...styles.secondaryButton, width: "100%" }} disabled={drawing !== null} onClick={handleRedraw}>{drawing !== null ? "다시 뽑는 중…" : "등록이 안 돼요, 다시 뽑기"}</button>
             <button style={{ ...styles.secondaryButton, width: "100%" }} onClick={() => setShowDrawn(false)}>닫기</button>
+          </div>
+        </div>
+      )}
+
+      {notice && (
+        <div style={{ ...styles.overlay, alignItems: "center", zIndex: 60 }} onClick={() => setNotice(null)}>
+          <div style={{ ...styles.sheet, borderRadius: 20, margin: 16 }} onClick={(e) => e.stopPropagation()}>
+            <h2 style={styles.sectionTitle}>{notice.title}</h2>
+            <p style={styles.muted}>{notice.body}</p>
+            <button style={styles.primaryButton} onClick={() => setNotice(null)}>
+              닫기
+            </button>
           </div>
         </div>
       )}
