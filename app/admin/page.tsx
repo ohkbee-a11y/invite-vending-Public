@@ -25,13 +25,17 @@ function formatTime(iso: string | null): string {
   if (!iso) return "-";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("ko-KR", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
+  const parts = new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul",
+    month: "numeric",
+    day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-  });
+    hour12: false,
+  }).formatToParts(d);
+  const get = (type: string) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("month")}/${get("day")} ${get("hour")}:${get("minute")}`;
 }
 
 export default function AdminPage() {
@@ -166,136 +170,39 @@ export default function AdminPage() {
           {visible.length === 0 ? (
             <p style={styles.muted}>등록된 초대장이 없어요.</p>
           ) : (
-            <div style={styles.tableWrap}>
-              <table style={styles.table}>
-                <thead>
-                  <tr>
-                    <th style={styles.th}>서비스</th>
-                    <th style={styles.th}>링크/코드 (일부 가림)</th>
-                    <th style={styles.th}>상태</th>
-                    <th style={styles.th}>남은 횟수</th>
-                    <th style={styles.th}>등록 일련번호</th>
-                    <th style={styles.th}>등록 시각</th>
-                    <th style={styles.th}>관리</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map((item) => {
-                    const editValue =
-                      edits[item.id] ?? String(item.remaining_uses);
-                    return (
-                      <tr key={item.id}>
-                        <td style={styles.td}>{serviceName(item.service)}</td>
-                        <td style={{ ...styles.td, ...styles.mono }}>
-                          {item.masked_link}
-                        </td>
-                        <td style={styles.td}>
-                          {item.status === "available" ? "대기 중" : "소멸"}
-                          <div style={styles.subText}>
-                            뽑힌 {item.draw_count}회 / 총 {item.total_uses}회
-                          </div>
-                        </td>
-                        <td style={styles.td}>
-                          <div style={styles.usesRow}>
-                            <button
-                              type="button"
-                              disabled={busy || item.remaining_uses <= 0}
-                              onClick={() =>
-                                void callAdmin({
-                                  action: "setUses",
-                                  id: item.id,
-                                  remainingUses: item.remaining_uses - 1,
-                                })
-                              }
-                              style={styles.smallButton}
-                              aria-label="남은 횟수 1 줄이기"
-                            >
-                              −
-                            </button>
-                            <input
-                              type="number"
-                              min={0}
-                              value={editValue}
-                              onChange={(e) =>
-                                setEdits((prev) => ({
-                                  ...prev,
-                                  [item.id]: e.target.value,
-                                }))
-                              }
-                              style={styles.usesInput}
-                              aria-label="남은 횟수"
-                            />
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                void callAdmin({
-                                  action: "setUses",
-                                  id: item.id,
-                                  remainingUses: item.remaining_uses + 1,
-                                })
-                              }
-                              style={styles.smallButton}
-                              aria-label="남은 횟수 1 늘리기"
-                            >
-                              +
-                            </button>
-                            <button
-                              type="button"
-                              disabled={
-                                busy ||
-                                editValue === String(item.remaining_uses)
-                              }
-                              onClick={() =>
-                                void callAdmin({
-                                  action: "setUses",
-                                  id: item.id,
-                                  remainingUses: Number(editValue),
-                                })
-                              }
-                              style={styles.smallButton}
-                            >
-                              적용
-                            </button>
-                          </div>
-                        </td>
-                        <td style={{ ...styles.td, ...styles.mono }}>
-                          {item.owner_serial}
-                        </td>
-                        <td style={styles.td}>
-                          {formatTime(item.created_at)}
-                          {item.last_drawn_at && (
-                            <div style={styles.subText}>
-                              마지막 뽑힘 {formatTime(item.last_drawn_at)}
-                            </div>
-                          )}
-                        </td>
-                        <td style={styles.td}>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  `${serviceName(item.service)} 초대장(${item.masked_link})을 삭제할까요? 되돌릴 수 없어요.`,
-                                )
-                              ) {
-                                void callAdmin({
-                                  action: "delete",
-                                  id: item.id,
-                                });
-                              }
-                            }}
-                            style={styles.deleteButton}
-                          >
-                            삭제
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <div style={styles.cardList}>
+              {visible.map((item) => {
+                const editValue = edits[item.id] ?? String(item.remaining_uses);
+                return (
+                  <article key={item.id} style={styles.card}>
+                    <div style={styles.cardHead}>
+                      <strong style={styles.serviceName}>{serviceName(item.service)}</strong>
+                      <span style={item.status === "available" ? styles.statusOn : styles.statusOff}>
+                        {item.status === "available" ? "대기 중" : "소멸"}
+                      </span>
+                      <span style={styles.subText}>
+                        뽑힌 {item.draw_count}/{item.total_uses}회
+                      </span>
+                    </div>
+                    <div style={{ ...styles.mono, ...styles.linkText }}>{item.masked_link}</div>
+                    <div style={styles.metaRow}>
+                      <span style={styles.mono}>{item.owner_serial}</span>
+                      <span>등록 {formatTime(item.created_at)}</span>
+                      {item.last_drawn_at && <span>뽑힘 {formatTime(item.last_drawn_at)}</span>}
+                    </div>
+                    <div style={styles.cardActions}>
+                      <span style={styles.usesLabel}>남은 횟수</span>
+                      <div style={styles.usesRow}>
+                        <button type="button" disabled={busy || item.remaining_uses <= 0} onClick={() => void callAdmin({ action: "setUses", id: item.id, remainingUses: item.remaining_uses - 1 })} style={styles.smallButton} aria-label="남은 횟수 1 줄이기">−</button>
+                        <input type="number" min={0} value={editValue} onChange={(e) => setEdits((prev) => ({ ...prev, [item.id]: e.target.value }))} style={styles.usesInput} aria-label="남은 횟수" />
+                        <button type="button" disabled={busy} onClick={() => void callAdmin({ action: "setUses", id: item.id, remainingUses: item.remaining_uses + 1 })} style={styles.smallButton} aria-label="남은 횟수 1 늘리기">+</button>
+                        <button type="button" disabled={busy || editValue === String(item.remaining_uses)} onClick={() => void callAdmin({ action: "setUses", id: item.id, remainingUses: Number(editValue) })} style={styles.smallButton}>적용</button>
+                      </div>
+                      <button type="button" disabled={busy} onClick={() => { if (window.confirm(`${serviceName(item.service)} 초대장(${item.masked_link})을 삭제할까요? 되돌릴 수 없어요.`)) { void callAdmin({ action: "delete", id: item.id }); } }} style={styles.deleteButton}>삭제</button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
           <p style={styles.muted}>
@@ -312,11 +219,11 @@ const styles: Record<string, React.CSSProperties> = {
   page: {
     maxWidth: 1100,
     margin: "0 auto",
-    padding: "32px 16px 64px",
+    padding: "20px 12px 40px",
   },
-  title: { fontSize: 26, fontWeight: 800, marginBottom: 20 },
-  muted: { color: "#b9c0d4", lineHeight: 1.6, fontSize: 15, marginTop: 16 },
-  error: { color: "#ff8a8a", lineHeight: 1.6, fontSize: 15, marginTop: 12 },
+  title: { fontSize: 22, fontWeight: 800, margin: "0 0 12px", lineHeight: 1.25 },
+  muted: { color: "#b9c0d4", lineHeight: 1.45, fontSize: 14, marginTop: 10 },
+  error: { color: "#ff8a8a", lineHeight: 1.45, fontSize: 14, marginTop: 8 },
   loginCard: {
     maxWidth: 380,
     display: "flex",
@@ -347,71 +254,107 @@ const styles: Record<string, React.CSSProperties> = {
   toolbar: {
     display: "flex",
     flexWrap: "wrap",
-    gap: 12,
+    gap: 8,
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 16,
+    marginBottom: 10,
   },
-  summaryRow: { display: "flex", flexWrap: "wrap", gap: 8 },
+  summaryRow: { display: "flex", flexWrap: "wrap", gap: 6 },
   summaryChip: {
     background: "#171c2b",
     border: "1px solid #232a40",
     borderRadius: 999,
-    padding: "6px 12px",
-    fontSize: 14,
+    padding: "4px 9px",
+    fontSize: 13,
+    lineHeight: 1.35,
   },
-  toolbarButtons: { display: "flex", gap: 8, alignItems: "center" },
+  toolbarButtons: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" },
   select: {
     background: "#171c2b",
     border: "1px solid #2b3350",
     borderRadius: 10,
     color: "#f2f4fa",
-    padding: "9px 10px",
-    fontSize: 15,
+    padding: "7px 8px",
+    fontSize: 14,
   },
   button: {
     background: "#232a40",
     border: "1px solid #2b3350",
     borderRadius: 10,
     color: "#f2f4fa",
-    padding: "9px 14px",
-    fontSize: 15,
+    padding: "7px 11px",
+    fontSize: 14,
     fontWeight: 600,
   },
-  tableWrap: { overflowX: "auto" },
-  table: {
-    width: "100%",
-    borderCollapse: "collapse",
+  cardList: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 340px), 1fr))",
+    gap: 8,
+  },
+  card: {
     background: "#171c2b",
     border: "1px solid #232a40",
-    borderRadius: 16,
-    overflow: "hidden",
-    fontSize: 15,
+    borderRadius: 12,
+    padding: "10px 12px",
+    lineHeight: 1.4,
+    minWidth: 0,
   },
-  th: {
-    textAlign: "left",
-    padding: "12px 14px",
-    borderBottom: "1px solid #232a40",
-    color: "#b9c0d4",
+  cardHead: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+    marginBottom: 4,
+  },
+  serviceName: { fontSize: 16 },
+  statusOn: {
+    background: "#173526",
+    color: "#7ee2a8",
+    borderRadius: 999,
+    padding: "1px 8px",
+    fontSize: 12,
     fontWeight: 700,
-    whiteSpace: "nowrap",
   },
-  td: {
-    padding: "12px 14px",
-    borderBottom: "1px solid #1e2438",
-    verticalAlign: "middle",
+  statusOff: {
+    background: "#3a2226",
+    color: "#ff8a8a",
+    borderRadius: 999,
+    padding: "1px 8px",
+    fontSize: 12,
+    fontWeight: 700,
   },
+  linkText: {
+    color: "#d7ddef",
+    overflowWrap: "anywhere",
+    wordBreak: "break-all",
+    marginBottom: 4,
+  },
+  metaRow: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "2px 10px",
+    color: "#8b93ad",
+    fontSize: 13,
+    marginBottom: 8,
+  },
+  cardActions: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  usesLabel: { color: "#b9c0d4", fontSize: 13, fontWeight: 600 },
   mono: { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 14 },
-  subText: { color: "#8b93ad", fontSize: 13, marginTop: 4 },
-  usesRow: { display: "flex", gap: 6, alignItems: "center" },
+  subText: { color: "#8b93ad", fontSize: 13 },
+  usesRow: { display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap" },
   usesInput: {
-    width: 64,
+    width: 56,
     background: "#10131c",
     border: "1px solid #2b3350",
     borderRadius: 8,
     color: "#f2f4fa",
-    padding: "7px 8px",
-    fontSize: 15,
+    padding: "6px 6px",
+    fontSize: 14,
     textAlign: "center",
   },
   smallButton: {
@@ -419,7 +362,7 @@ const styles: Record<string, React.CSSProperties> = {
     border: "1px solid #2b3350",
     borderRadius: 8,
     color: "#f2f4fa",
-    padding: "7px 10px",
+    padding: "6px 9px",
     fontSize: 14,
     fontWeight: 600,
   },
@@ -428,8 +371,9 @@ const styles: Record<string, React.CSSProperties> = {
     border: "1px solid #7a2e35",
     borderRadius: 8,
     color: "#ff8a8a",
-    padding: "7px 12px",
+    padding: "6px 10px",
     fontSize: 14,
+    marginLeft: "auto",
     fontWeight: 600,
   },
 };

@@ -33,11 +33,14 @@ create table if not exists public.invite_draws (
   -- 뽑기 남용 방지용 IP 해시 (원본 IP는 저장하지 않음)
   ip_hash text,
   kind text not null default 'draw' check (kind in ('draw', 'redraw')),
+  -- 뽑은 사람만 다시 볼 수 있게 발급하는 토큰의 해시 (원본 토큰은 브라우저에만 저장)
+  token_hash text,
   drawn_at timestamptz not null default now()
 );
 
 alter table public.invite_draws add column if not exists ip_hash text;
 alter table public.invite_draws add column if not exists kind text not null default 'draw';
+alter table public.invite_draws add column if not exists token_hash text;
 
 create index if not exists invites_service_status_created_idx
   on public.invites (service, status, created_at);
@@ -50,6 +53,9 @@ create index if not exists invite_draws_drawn_at_idx
 
 create index if not exists invite_draws_ip_hash_drawn_at_idx
   on public.invite_draws (ip_hash, drawn_at desc);
+
+create index if not exists invite_draws_token_hash_idx
+  on public.invite_draws (token_hash);
 
 -- RLS를 켜고 공개 정책은 만들지 않습니다.
 -- 앱 서버가 service_role 키로만 접근하므로, 초대 링크가 외부에 노출되지 않습니다.

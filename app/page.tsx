@@ -65,6 +65,8 @@ interface DrawnResult {
   link: string;
   code?: string;
   joinUrl?: string;
+  /** 뽑을 때 서버가 발급한 토큰. 이걸로 서버에서 오늘 뽑은 초대장을 다시 조회합니다. */
+  token?: string;
 }
 
 interface DrawnStore {
@@ -199,27 +201,48 @@ export default function Home() {
     } catch {}
   }, [refresh]);
 
-  useEffect(() => {
-    if (drawn && showDrawn) {
-      drawnRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-  }, [drawn, showDrawn]);
-
   async function handleDraw(service: ServiceId) {
     const record = loadDrawRecord();
     if (record.slots[service]) {
       const saved = loadDrawnResult(service);
+      // 브라우저에 저장된 결과가 없어도 서버에서 오늘 뽑은 초대장을 다시 조회한다.
+      // 뽑을 때 받은 토큰이 있으면 토큰으로, 없으면(토큰 도입 전 뽑은 경우)
+      // 서버가 같은 IP 기록으로 찾아준다.
+      setDrawing(service);
+      try {
+        const res = await fetch("/api/drawn", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ service, token: saved?.token ?? null }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.link) {
+          const result: DrawnResult = {
+            service,
+            link: data.link,
+            code: data.code,
+            joinUrl: data.joinUrl,
+            token: saved?.token,
+          };
+          setDrawn(result);
+          saveDrawnResult(result);
+          setShowDrawn(true);
+          setDrawError("");
+          return;
+        }
+      } catch {}
+      finally {
+        setDrawing(null);
+      }
       if (saved) {
         setDrawn(saved);
         setShowDrawn(true);
         setDrawError("");
         return;
       }
-      // 예전 버전에서 뽑아 저장된 결과가 없는 경우: 화면 위쪽 오류 문구만으로는
-      // 안 보이므로 팝업으로 안내한다.
       setNotice({
         title: `${serviceName(service)} 초대장은 오늘 이미 뽑았어요`,
-        body: "이 브라우저에 저장된 뽑기 결과가 없어서 초대장을 다시 보여드릴 수 없어요. 슬롯당 하루 1번만 뽑을 수 있으니, 내일 다시 뽑아 주세요.",
+        body: "서버에서도 오늘 뽑은 초대장을 찾지 못했어요. 슬롯당 하루 1번만 뽑을 수 있으니, 내일 다시 뽑아 주세요.",
       });
       return;
     }
@@ -235,7 +258,13 @@ export default function Home() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "뽑기에 실패했어요.");
-      const result = { service, link: data.link, code: data.code, joinUrl: data.joinUrl };
+      const result = {
+        service,
+        link: data.link,
+        code: data.code,
+        joinUrl: data.joinUrl,
+        token: data.drawToken,
+      };
       setDrawn(result);
       saveDrawnResult(result);
       setShowDrawn(true);
@@ -254,9 +283,10 @@ export default function Home() {
   async function handleRedraw() {
     if (!drawn) return;
     if (loadDrawRecord().redraws >= DRAW_LIMITS.redrawPerDay) {
-      setDrawError(
-        `다시 뽑기는 하루 ${DRAW_LIMITS.redrawPerDay}번까지만 할 수 있어요. 내일 다시 시도해 주세요.`,
-      );
+      setNotice({
+        title: "다시 뽑기 횟수를 다 썼어요",
+        body: `다시 뽑기는 하루 ${DRAW_LIMITS.redrawPerDay}번까지만 할 수 있어요. 내일 다시 시도해 주세요.`,
+      });
       return;
     }
     if (
@@ -267,6 +297,8 @@ export default function Home() {
       return;
     setDrawing(drawn.service);
     setDrawError("");
+    // 위쪽 결과 카드에서 눌렀어도 결과는 화면 중앙 팝업으로 보여준다.
+    setShowDrawn(true);
     try {
       const res = await fetch("/api/draw", {
         method: "POST",
@@ -285,6 +317,7 @@ export default function Home() {
         link: data.link,
         code: data.code,
         joinUrl: data.joinUrl,
+        token: data.drawToken,
       };
       setDrawn(result);
       saveDrawnResult(result);
@@ -295,7 +328,11 @@ export default function Home() {
       setDrawRecord(next);
       await refresh();
     } catch (e) {
-      setDrawError(e instanceof Error ? e.message : "다시 뽑기에 실패했어요.");
+      const message =
+        e instanceof Error ? e.message : "다시 뽑기에 실패했어요.";
+      setDrawError(message);
+      // 실패 이유도 맨 위 문구가 아니라 팝업으로 확실히 보여준다.
+      setNotice({ title: "다시 뽑지 못했어요", body: message });
       await refresh();
     } finally {
       setDrawing(null);

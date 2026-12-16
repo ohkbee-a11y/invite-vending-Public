@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createHash, randomBytes } from "crypto";
 import { DEFAULT_USES, DRAW_LIMITS, type ServiceId } from "./services";
 
 export interface InviteRow {
@@ -24,6 +25,10 @@ export interface RecentDraw {
   drawn_at: string;
   ip_hash?: string | null;
   kind?: "draw" | "redraw";
+  /** 뽑은 초대장 id (다시 보기 조회용) */
+  invite_id?: string | null;
+  /** 뽑기 토큰의 해시 (원본 토큰은 뽑은 브라우저에만 저장) */
+  token_hash?: string | null;
 }
 
 export class RateLimitError extends Error {}
@@ -65,6 +70,28 @@ function generateSerial(): string {
       chars[Math.floor(Math.random() * chars.length)],
     ).join("");
   return `${pick()}-${pick()}`;
+}
+
+/** 뽑은 사람만 다시 볼 수 있게 발급하는 토큰. 서버에는 해시만 저장합니다. */
+function generateDrawToken(): string {
+  return randomBytes(32).toString("base64url");
+}
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+/** 오늘(Asia/Seoul) 0시를 UTC ISO 문자열로 반환합니다. */
+function kstTodayStartIso(): string {
+  const now = new Date();
+  const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+  const startUtc = Date.UTC(
+    kst.getUTCFullYear(),
+    kst.getUTCMonth(),
+    kst.getUTCDate(),
+  ) - 9 * 60 * 60 * 1000;
+  return new Date(startUtc).toISOString();
+}
+function isMissingTokenColumn(error: { message?: string } | null): boolean {
+  return !!error?.message?.includes("token_hash");
 }
 
 async function checkIpLimit(ipHash: string | null, kind: "draw" | "redraw") {
@@ -231,7 +258,7 @@ export async function registerInvite(input: {
 export async function drawInvite(
   service: ServiceId,
   opts: { ipHash?: string | null; kind?: "draw" | "redraw" } = {},
-): Promise<{ link: string; remainingUses: number } | null> {
+): Promise<{ link: string; remainingUses: number; drawToken: string } | null> {
   const kind = opts.kind ?? "draw";
   await checkIpLimit(opts.ipHash ?? null, kind);
   if (isDemoMode) {
@@ -253,8 +280,16 @@ export async function drawInvite(
       target.status = "drawn";
       target.drawn_at = now;
     }
-    memoryDraws().push({ service, drawn_at: now, ip_hash: opts.ipHash ?? null, kind });
-    return { link: target.link, remainingUses: target.remaining_uses };
+    const drawToken = generateDrawToken();
+    memoryDraws().push({
+      service,
+      drawn_at: now,
+      ip_hash: opts.ipHash ?? null,
+      kind,
+      invite_id: target.id,
+      token_hash: hashToken(drawToken),
+    });
+    return { link: target.link, remainingUses: target.remaining_uses, drawToken };
   }
 
   // 동시에 뽑는 경우를 대비해, 읽은 remaining_uses 그대로일 때만 차감하고 실패하면 재시도
@@ -288,11 +323,24 @@ export async function drawInvite(
       .select("id");
     if (updateError) throw updateError;
     if (updated && updated.length > 0) {
-      const { error: drawError } = await db()
+      const drawToken = generateDrawToken();
+      const drawRow = {
+        invite_id: target.id,
+        service,
+        drawn_at: now,
+        ip_hash: opts.ipHash ?? null,
+        kind,
+      };
+      let { error: drawError } = await db()
         .from("invite_draws")
-        .insert({ invite_id: target.id, service, drawn_at: now, ip_hash: opts.ipHash ?? null, kind });
+        .insert({ ...drawRow, token_hash: hashToken(drawToken) });
+      // schema.sql을 다시 실행하기 전(token_hash 컬럼 없음)이어도 뽑기는 되게 합니다.
+      // 이 경우 토큰 조회 대신 같은 IP 해시로 오늘 뽑은 기록을 찾는 경로가 동작합니다.
+      if (isMissingTokenColumn(drawError)) {
+        ({ error: drawError } = await db().from("invite_draws").insert(drawRow));
+      }
       if (drawError) throw drawError;
-      return { link: target.link, remainingUses: remaining };
+      return { link: target.link, remainingUses: remaining, drawToken };
     }
     // 다른 사람이 먼저 뽑았으면 다음 후보로 재시도
   }
@@ -358,7 +406,7 @@ export async function discardAndDraw(
   service: ServiceId,
   link: string,
   opts: { ipHash?: string | null } = {},
-): Promise<{ link: string; remainingUses: number } | null> {
+): Promise<{ link: string; remainingUses: number; drawToken: string } | null> {
   // 제한에 걸리면 폐기하지 않고 먼저 막습니다.
   await checkIpLimit(opts.ipHash ?? null, "redraw");
   const targetLink = link.trim();
@@ -383,6 +431,85 @@ export async function discardAndDraw(
     .eq("status", "available");
   if (error) throw error;
   return drawInvite(service, { ipHash: opts.ipHash, kind: "redraw" });
+}
+
+
+export interface DrawnInvite {
+  service: ServiceId;
+  link: string;
+  drawnAt: string;
+}
+
+/**
+ * 오늘 뽑은 초대장을 서버에서 다시 조회합니다.
+ * - 토큰이 있으면 토큰 해시가 일치하는 기록만 돌려줍니다 (남의 초대장 노출 방지).
+ * - 토큰이 없으면, 토큰 도입 전에 뽑힌 기록(token_hash 없음)에 한해
+ *   같은 IP 해시의 오늘 기록 중 가장 최근 것을 돌려줍니다.
+ *   (저장 기능이 생기기 전에 뽑아 다시 못 보던 경우를 위한 경로)
+ */
+export async function getDrawnInvite(input: {
+  service: ServiceId;
+  token?: string | null;
+  ipHash?: string | null;
+}): Promise<DrawnInvite | null> {
+  const since = kstTodayStartIso();
+  const token = input.token?.trim() || null;
+
+  if (isDemoMode) {
+    const draws = [...memoryDraws()]
+      .filter((d) => d.service === input.service && d.drawn_at >= since)
+      .sort((a, b) => b.drawn_at.localeCompare(a.drawn_at));
+    const match = token
+      ? draws.find((d) => d.token_hash === hashToken(token))
+      : input.ipHash
+        ? draws.find((d) => !d.token_hash && d.ip_hash === input.ipHash)
+        : undefined;
+    if (!match?.invite_id) return null;
+    const invite = memory().find((r) => r.id === match.invite_id);
+    if (!invite) return null;
+    return { service: input.service, link: invite.link, drawnAt: match.drawn_at };
+  }
+
+  let query = db()
+    .from("invite_draws")
+    .select("invite_id, drawn_at")
+    .eq("service", input.service)
+    .gte("drawn_at", since)
+    .order("drawn_at", { ascending: false })
+    .limit(1);
+  if (token) {
+    query = query.eq("token_hash", hashToken(token));
+  } else if (input.ipHash) {
+    query = query.eq("ip_hash", input.ipHash).is("token_hash", null);
+  } else {
+    return null;
+  }
+  let { data, error } = await query;
+  if (isMissingTokenColumn(error)) {
+    // token_hash 컬럼이 아직 없으면 토큰 조회는 불가능하고,
+    // 같은 IP 해시의 오늘 기록으로만 찾습니다.
+    if (!input.ipHash) return null;
+    ({ data, error } = await db()
+      .from("invite_draws")
+      .select("invite_id, drawn_at")
+      .eq("service", input.service)
+      .eq("ip_hash", input.ipHash)
+      .gte("drawn_at", since)
+      .order("drawn_at", { ascending: false })
+      .limit(1));
+  }
+  if (error) throw error;
+  const draw = data?.[0];
+  if (!draw?.invite_id) return null;
+  const { data: invites, error: inviteError } = await db()
+    .from("invites")
+    .select("link")
+    .eq("id", draw.invite_id)
+    .limit(1);
+  if (inviteError) throw inviteError;
+  const invite = invites?.[0];
+  if (!invite) return null;
+  return { service: input.service, link: invite.link, drawnAt: draw.drawn_at };
 }
 
 // ---- 관리자 ----
