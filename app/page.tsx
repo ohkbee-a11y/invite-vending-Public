@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DRAW_LIMITS,
   MUSE_JOIN_URL,
@@ -32,6 +32,7 @@ interface StatusItem {
 
 const SERIAL_KEY = "invite-vending-serial";
 const DRAW_KEY = "invite-vending-draws";
+const DRAWN_KEY = "invite-vending-last-drawn";
 
 interface DrawRecord {
   date: string;
@@ -59,6 +60,30 @@ function saveDrawRecord(r: DrawRecord) {
   localStorage.setItem(DRAW_KEY, JSON.stringify(r));
 }
 
+interface DrawnResult {
+  service: ServiceId;
+  link: string;
+  code?: string;
+  joinUrl?: string;
+}
+
+function saveDrawnResult(d: DrawnResult | null) {
+  try {
+    if (d) localStorage.setItem(DRAWN_KEY, JSON.stringify({ date: todayKey(), drawn: d }));
+    else localStorage.removeItem(DRAWN_KEY);
+  } catch {}
+}
+
+function loadDrawnResult(): DrawnResult | null {
+  try {
+    const raw = localStorage.getItem(DRAWN_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { date: string; drawn: DrawnResult };
+    if (parsed.date === todayKey() && parsed.drawn?.link) return parsed.drawn;
+  } catch {}
+  return null;
+}
+
 function formatTime(iso: string): string {
   const d = new Date(iso);
   return d.toLocaleString("ko-KR", {
@@ -83,12 +108,9 @@ export default function Home() {
   const [loadError, setLoadError] = useState("");
   const [openInfo, setOpenInfo] = useState<ServiceId | null>(null);
   const [drawing, setDrawing] = useState<ServiceId | null>(null);
-  const [drawn, setDrawn] = useState<{
-    service: ServiceId;
-    link: string;
-    code?: string;
-    joinUrl?: string;
-  } | null>(null);
+  const [drawn, setDrawn] = useState<DrawnResult | null>(null);
+  const [showDrawn, setShowDrawn] = useState(false);
+  const drawnRef = useRef<HTMLElement | null>(null);
   const [drawError, setDrawError] = useState("");
 
   const [link, setLink] = useState("");
@@ -100,7 +122,7 @@ export default function Home() {
     isNewSerial: boolean;
     service: ServiceId;
   } | null>(null);
-  const [mySerial, setMySerial] = useState<string | null>(null);
+  const [mySerial, setMySerial] = useState("");
 
   const [statusSerial, setStatusSerial] = useState("");
   const [statusItems, setStatusItems] = useState<StatusItem[] | null>(null);
@@ -130,16 +152,33 @@ export default function Home() {
   useEffect(() => {
     refresh();
     setDrawRecord(loadDrawRecord());
-    const saved = localStorage.getItem(SERIAL_KEY);
-    if (saved) {
-      setMySerial(saved);
-      setStatusSerial(saved);
-    }
+    const lastDrawn = loadDrawnResult();
+    if (lastDrawn) setDrawn(lastDrawn);
+    try {
+      const saved = localStorage.getItem(SERIAL_KEY);
+      if (saved) {
+        setMySerial(saved);
+        setStatusSerial(saved);
+      }
+    } catch {}
   }, [refresh]);
+
+  useEffect(() => {
+    if (drawn && showDrawn) {
+      drawnRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [drawn, showDrawn]);
 
   async function handleDraw(service: ServiceId) {
     const record = loadDrawRecord();
     if (record.slots[service]) {
+      const last = loadDrawnResult();
+      if (last && last.service === service) {
+        setDrawn(last);
+        setShowDrawn(true);
+        setDrawError("");
+        return;
+      }
       setDrawError(
         `${serviceName(service)} 초대장은 오늘 이미 뽑았어요. 슬롯당 하루 1번만 뽑을 수 있어요.`,
       );
@@ -157,7 +196,10 @@ export default function Home() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "뽑기에 실패했어요.");
-      setDrawn({ service, link: data.link, code: data.code, joinUrl: data.joinUrl });
+      const result = { service, link: data.link, code: data.code, joinUrl: data.joinUrl };
+      setDrawn(result);
+      saveDrawnResult(result);
+      setShowDrawn(true);
       const next = loadDrawRecord();
       next.slots[service] = true;
       saveDrawRecord(next);
@@ -195,14 +237,19 @@ export default function Home() {
       const data = await res.json();
       if (!res.ok) {
         setDrawn(null);
+        saveDrawnResult(null);
+        setShowDrawn(false);
         throw new Error(data.error ?? "다시 뽑기에 실패했어요.");
       }
-      setDrawn({
+      const result = {
         service: drawn.service,
         link: data.link,
         code: data.code,
         joinUrl: data.joinUrl,
-      });
+      };
+      setDrawn(result);
+      saveDrawnResult(result);
+      setShowDrawn(true);
       const next = loadDrawRecord();
       next.redraws += 1;
       saveDrawRecord(next);
@@ -227,12 +274,14 @@ export default function Home() {
         body: JSON.stringify({
           link: link.trim(),
           service: classified ?? chosenService,
-          serial: mySerial,
+          serial: mySerial.trim() || null,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "등록에 실패했어요.");
-      localStorage.setItem(SERIAL_KEY, data.serial);
+      try {
+        localStorage.setItem(SERIAL_KEY, data.serial);
+      } catch {}
       setMySerial(data.serial);
       setStatusSerial(data.serial);
       setRegistered(data);
@@ -298,7 +347,7 @@ export default function Home() {
       </header>
 
       {drawn && (
-        <section style={styles.drawnBox}>
+        <section style={styles.drawnBox} ref={drawnRef}>
           <h2 style={styles.sectionTitle}>
             {serviceName(drawn.service)} 초대장을 뽑았어요!
           </h2>
@@ -405,15 +454,15 @@ export default function Home() {
                   ...styles.drawButton,
                   background: DRAW_COLORS[s.id].bg,
                   color: DRAW_COLORS[s.id].fg,
-                  opacity: count > 0 && !drawnToday && drawing === null ? 1 : 0.45,
+                  opacity: (count > 0 || drawnToday) && drawing === null ? 1 : 0.45,
                 }}
-                disabled={count === 0 || drawnToday || drawing !== null}
+                disabled={(count === 0 && !drawnToday) || drawing !== null}
                 onClick={() => handleDraw(s.id)}
               >
                 {drawing === s.id
                   ? "뽑는 중…"
                   : drawnToday
-                    ? "오늘 뽑음"
+                    ? "뽑은 초대장 보기"
                     : "뽑기"}
               </button>
               {drawnToday && (
@@ -441,6 +490,21 @@ export default function Home() {
         <p style={styles.muted}>
           처음 등록하면 일련번호가 부여돼요. 일련번호를 기억하면 사용현황을
           확인할 수 있어요. 여러 장을 등록해도 같은 일련번호로 묶여요.
+        </p>
+        <label style={styles.fieldLabel} htmlFor="my-serial">
+          내 일련번호
+        </label>
+        <input
+          id="my-serial"
+          style={styles.input}
+          placeholder="처음 등록하면 자동으로 부여돼요"
+          value={mySerial}
+          onChange={(e) => setMySerial(e.target.value.toUpperCase())}
+        />
+        <p style={styles.muted}>
+          부여받은 일련번호는 이 브라우저에 저장돼 다음에 미리 채워져요.
+          지우면 새 일련번호가 부여되고, 다른 번호를 입력하면 그 번호로
+          등록돼요.
         </p>
         <textarea
           style={{ ...styles.input, resize: "vertical" }}
@@ -573,6 +637,30 @@ export default function Home() {
           <p style={styles.muted}>아직 뽑힌 초대장이 없어요.</p>
         )}
       </section>
+
+      {drawn && showDrawn && (
+        <div style={{ ...styles.overlay, alignItems: "center", zIndex: 60 }} onClick={() => setShowDrawn(false)}>
+          <div style={{ ...styles.sheet, borderRadius: 20, margin: 16, wordBreak: "break-all" }} onClick={(e) => e.stopPropagation()}>
+            <h2 style={styles.sectionTitle}>{serviceName(drawn.service)} 초대장을 뽑았어요!</h2>
+            {drawn.service === "muse" ? (
+              <>
+                <p style={styles.muted}>가입 후 48시간 안에 아래 코드를 입력해 주세요.</p>
+                <p style={styles.serial}>{extractMuseCode(drawn.code ?? drawn.link) ?? drawn.code ?? drawn.link}</p>
+                <p style={styles.drawnLink}><a href={drawn.joinUrl ?? MUSE_JOIN_URL} target="_blank" rel="noreferrer">{drawn.joinUrl ?? MUSE_JOIN_URL}</a></p>
+                <button style={styles.primaryButton} onClick={() => navigator.clipboard?.writeText(extractMuseCode(drawn.code ?? drawn.link) ?? drawn.code ?? drawn.link)}>코드 복사</button>
+              </>
+            ) : (
+              <>
+                <p style={styles.muted}>이 링크를 바로 사용해 주세요. 닫아도 오늘 안에는 화면 위쪽에서 다시 볼 수 있어요.</p>
+                <p style={styles.drawnLink}>{/^https?:\/\//.test(drawn.link) ? <a href={drawn.link} target="_blank" rel="noreferrer">{drawn.link}</a> : drawn.link}</p>
+                <button style={styles.primaryButton} onClick={() => navigator.clipboard?.writeText(drawn.link)}>링크 복사</button>
+              </>
+            )}
+            <button style={{ ...styles.secondaryButton, width: "100%" }} disabled={drawing !== null} onClick={handleRedraw}>{drawing !== null ? "다시 뽑는 중…" : "등록이 안 돼요, 다시 뽑기"}</button>
+            <button style={{ ...styles.secondaryButton, width: "100%" }} onClick={() => setShowDrawn(false)}>닫기</button>
+          </div>
+        </div>
+      )}
 
       {infoService && (
         <div style={styles.overlay} onClick={() => setOpenInfo(null)}>
@@ -730,6 +818,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   sectionTitle: { fontSize: 20, fontWeight: 800, marginBottom: 8 },
   muted: { color: "#b9c0d4", lineHeight: 1.6, fontSize: 15, marginBottom: 8 },
+  fieldLabel: { display: "block", fontWeight: 700, fontSize: 15, marginTop: 8 },
   input: {
     width: "100%",
     padding: "12px 14px",
