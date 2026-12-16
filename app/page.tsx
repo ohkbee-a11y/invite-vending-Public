@@ -281,8 +281,8 @@ export default function Home() {
       <header style={styles.header}>
         <h1 style={styles.title}>초대장 품앗이 자판기</h1>
         <p style={styles.subtitle}>
-          남는 초대장은 넣고, 필요한 초대장은 뽑아가세요. 뽑히면 등록한 분이
-          앱에서 바로 확인할 수 있어요.
+          남는 초대장은 넣고, 필요한 초대장은 뽑아가세요. 뽑기는 슬롯마다
+          하루에 한 번씩, 재고는 남은 뽑기 횟수예요.
         </p>
         {state && state.totalDrawn > 0 && (
           <p style={styles.counter}>지금까지 {state.totalDrawn}장이 뽑혔어요</p>
@@ -362,14 +362,23 @@ export default function Home() {
       )}
       {drawError && <p style={styles.error}>{drawError}</p>}
 
-      <section style={styles.grid}>
+      <section style={styles.vending}>
+        <div style={styles.bulbs} aria-hidden="true">
+          {["#ffd166", "#ff5c8a", "#4cc9f0", "#7ee2a8", "#c77dff", "#ffb347", "#ff8fab", "#90e0a8", "#ffd166", "#4cc9f0"].map(
+            (c, i) => (
+              <span key={i} style={{ ...styles.bulb, background: c, boxShadow: `0 0 10px ${c}` }} />
+            ),
+          )}
+        </div>
+        <div style={styles.grid}>
         {SERVICES.map((s) => {
           const count = state?.counts[s.id] ?? 0;
           const drawnToday = !!drawRecord.slots[s.id];
           return (
             <article key={s.id} style={styles.card}>
-              <div style={{ ...styles.thumb, background: s.gradient }}>
-                <span style={styles.thumbInitial}>{s.initial}</span>
+              <div style={{ ...styles.thumb, background: s.id === "muse" ? "#ffffff" : s.gradient }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={s.icon} alt={`${s.name} 앱 아이콘`} style={styles.thumbIcon} />
                 <button
                   style={styles.infoButton}
                   aria-label={`${s.name} 설명 보기`}
@@ -378,13 +387,17 @@ export default function Home() {
                   ?
                 </button>
               </div>
-              <h2 style={styles.cardName}>{s.name}</h2>
-              <p style={styles.stock}>
-                {state === null ? "재고 확인 중…" : count > 0 ? `${count}회 뽑을 수 있어요` : "품절"}
-              </p>
+              <div style={styles.nameRow}>
+                <h2 style={styles.cardName}>{s.name}</h2>
+                <span style={styles.badge}>
+                  {state === null ? "…" : count > 0 ? `${count}회` : "품절"}
+                </span>
+              </div>
               <button
                 style={{
                   ...styles.drawButton,
+                  background: DRAW_COLORS[s.id].bg,
+                  color: DRAW_COLORS[s.id].fg,
                   opacity: count > 0 && !drawnToday && drawing === null ? 1 : 0.45,
                 }}
                 disabled={count === 0 || drawnToday || drawing !== null}
@@ -397,16 +410,22 @@ export default function Home() {
                     : "뽑기"}
               </button>
               {drawnToday && (
-                <p style={{ ...styles.stock, marginTop: 6 }}>
+                <p style={{ ...styles.stock, marginTop: 6, color: "#5b6b8c" }}>
                   슬롯당 하루 1번만 뽑을 수 있어요
                 </p>
               )}
             </article>
           );
         })}
+          <a href="#register" style={styles.insertCard}>
+            <span style={styles.insertPlus}>+</span>
+            <span style={styles.insertText}>초대장 넣기</span>
+            <span style={styles.insertSub}>남는 초대장 등록하기</span>
+          </a>
+        </div>
       </section>
 
-      <section style={styles.panel}>
+      <section style={styles.panel} id="register">
         <h2 style={styles.sectionTitle}>초대장 등록하기</h2>
         <p style={styles.muted}>
           초대 링크만 넣으면 자동으로 분류돼요. 뮤즈는 6자리 코드만 넣으면
@@ -551,8 +570,9 @@ export default function Home() {
       {infoService && (
         <div style={styles.overlay} onClick={() => setOpenInfo(null)}>
           <div style={styles.sheet} onClick={(e) => e.stopPropagation()}>
-            <div style={{ ...styles.thumb, background: infoService.gradient, height: 90 }}>
-              <span style={styles.thumbInitial}>{infoService.initial}</span>
+            <div style={{ ...styles.thumb, background: infoService.id === "muse" ? "#ffffff" : infoService.gradient, height: 90 }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={infoService.icon} alt={`${infoService.name} 앱 아이콘`} style={styles.thumbIcon} />
             </div>
             <h2 style={{ ...styles.cardName, marginTop: 14 }}>{infoService.name}</h2>
             <p style={styles.muted}>{infoService.description}</p>
@@ -565,6 +585,14 @@ export default function Home() {
     </main>
   );
 }
+
+const DRAW_COLORS: Record<ServiceId, { bg: string; fg: string }> = {
+  muse: { bg: "#3b82f6", fg: "#ffffff" },
+  bird: { bg: "#14b8a6", fg: "#ffffff" },
+  keyring: { bg: "#ec4899", fg: "#ffffff" },
+  pickle: { bg: "#22c55e", fg: "#ffffff" },
+  vooy: { bg: "#facc15", fg: "#422006" },
+};
 
 const styles: Record<string, React.CSSProperties> = {
   main: { maxWidth: 760, margin: "0 auto", padding: "28px 16px 56px" },
@@ -582,26 +610,79 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 700,
   },
   demoNotice: { marginTop: 12, color: "#ffb347", fontSize: 14 },
+  vending: {
+    background: "linear-gradient(180deg,#1b2a52,#131f3d)",
+    border: "2px solid #2c3f73",
+    borderRadius: 24,
+    padding: "16px 14px 18px",
+    marginBottom: 20,
+    boxShadow: "0 16px 40px rgba(0,0,0,0.35)",
+  },
+  bulbs: {
+    display: "flex",
+    justifyContent: "space-between",
+    padding: "2px 6px 14px",
+  },
+  bulb: { width: 10, height: 10, borderRadius: "50%", display: "block" },
   grid: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(128px, 1fr))",
+    gridTemplateColumns: "1fr 1fr",
     gap: 12,
-    marginBottom: 20,
   },
+  nameRow: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    margin: "10px 0 10px",
+  },
+  badge: {
+    padding: "2px 10px",
+    borderRadius: 999,
+    background: "#ffd166",
+    color: "#1a1400",
+    fontSize: 13,
+    fontWeight: 800,
+  },
+  insertCard: {
+    border: "2px dashed #4a5f9e",
+    borderRadius: 16,
+    padding: 12,
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    color: "#cdd8ff",
+    textDecoration: "none",
+    minHeight: 180,
+  },
+  insertPlus: { fontSize: 44, fontWeight: 300, lineHeight: 1 },
+  insertText: { fontSize: 18, fontWeight: 800 },
+  insertSub: { fontSize: 13, color: "#93a5d8" },
   card: {
-    background: "#171c2b",
-    border: "1px solid #262e45",
+    background: "#f7f8fc",
+    color: "#141a2e",
+    border: "1px solid #dfe4f2",
     borderRadius: 16,
     padding: 12,
     textAlign: "center",
   },
   thumb: {
     position: "relative",
-    height: 92,
+    height: 130,
     borderRadius: 12,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
+  },
+  thumbIcon: {
+    width: "100%",
+    height: "100%",
+    objectFit: "cover",
+    borderRadius: 12,
+    display: "block",
   },
   thumbInitial: {
     fontSize: 40,
@@ -621,7 +702,7 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#fff",
     fontWeight: 800,
   },
-  cardName: { fontSize: 18, fontWeight: 800, marginTop: 10 },
+  cardName: { fontSize: 19, fontWeight: 800 },
   stock: { color: "#b9c0d4", fontSize: 14, margin: "4px 0 10px" },
   drawButton: {
     width: "100%",

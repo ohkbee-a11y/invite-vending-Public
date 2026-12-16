@@ -7,6 +7,8 @@ export interface ServiceInfo {
   description: string;
   // 각 앱을 연상시키는 색상 플레이스홀더 (실제 로고 아님)
   gradient: string;
+  // public/icons 아래 앱 아이콘 이미지 경로
+  icon: string;
 }
 
 export const SERVICES: ServiceInfo[] = [
@@ -17,6 +19,7 @@ export const SERVICES: ServiceInfo[] = [
     description:
       "메타의 개인 AI 에이전트. 메일·일정·쇼핑·예약을 대신 처리해요.",
     gradient: "linear-gradient(135deg,#7c5cff,#00c2ff)",
+    icon: "/icons/muse.svg",
   },
   {
     id: "bird",
@@ -25,6 +28,7 @@ export const SERVICES: ServiceInfo[] = [
     description:
       "네이버 AI 에이전트. 네이버 쇼핑·예약·지도·캘린더를 연결해요.",
     gradient: "linear-gradient(135deg,#03c75a,#7ee2a8)",
+    icon: "/icons/bird.png",
   },
   {
     id: "keyring",
@@ -33,6 +37,7 @@ export const SERVICES: ServiceInfo[] = [
     description:
       "올웨이즈 레브잇의 쇼핑 특화 AI. 가격 추적해 구매 적기와 할인·적립을 챙겨줘요.",
     gradient: "linear-gradient(135deg,#ff7a45,#ffb347)",
+    icon: "/icons/keyring.png",
   },
   {
     id: "pickle",
@@ -41,6 +46,7 @@ export const SERVICES: ServiceInfo[] = [
     description:
       "전화 대행이 강점인 AI 비서. 식당 예약 확인 전화를 대신 걸어줘요.",
     gradient: "linear-gradient(135deg,#00b341,#a6e22e)",
+    icon: "/icons/pickle.png",
   },
   {
     id: "vooy",
@@ -49,6 +55,7 @@ export const SERVICES: ServiceInfo[] = [
     description:
       "메신저형 AI 에이전트. 대화방에서 함께 소통하며 정보 탐색과 업무를 도와줘요.",
     gradient: "linear-gradient(135deg,#ff5c8a,#ffa3c2)",
+    icon: "/icons/vooy.png",
   },
 ];
 

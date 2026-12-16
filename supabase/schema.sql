@@ -55,3 +55,6 @@ create index if not exists invite_draws_ip_hash_drawn_at_idx
 -- 앱 서버가 service_role 키로만 접근하므로, 초대 링크가 외부에 노출되지 않습니다.
 alter table public.invites enable row level security;
 alter table public.invite_draws enable row level security;
+
+grant select, insert, update, delete on public.invites to service_role;
+grant select, insert, update, delete on public.invite_draws to service_role;
