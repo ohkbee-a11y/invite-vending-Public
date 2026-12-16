@@ -1,0 +1,11 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    "Malgun Gothic", "Segoe UI", sans-serif;
+  background: #10131c;
+  color: #f2f4fa;
+  word-break: keep-all;
+}
+button { font-family: inherit; cursor: pointer; }
+input { font-family: inherit; }
+a { color: #7cc4ff; }

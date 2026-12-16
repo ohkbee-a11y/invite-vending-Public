@@ -1,0 +1,123 @@
+# 초대장 품앗이 자판기 (외부 웹 배포용)
+
+뮤즈·버드·키링·피클·부이 초대장을 등록하고 뽑는 공개 웹 앱입니다.
+남는 초대장은 넣고, 필요한 초대장은 뽑아가세요. 뽑히면 등록한 분이 앱에서 바로 확인할 수 있어요.
+
+- **호스팅**: Vercel 무료 플랜
+- **데이터베이스**: Supabase 무료 플랜
+- **프레임워크**: Next.js (App Router)
+
+## 기능
+
+- 슬롯 5개(뮤즈/버드/키링/피클/부이): 썸네일, 남은 뽑기 횟수, 뽑기 버튼, 물음표(?) 설명
+- 등록: 초대 링크만 넣으면 도메인으로 자동 분류
+  - `bird.naver.com` → 버드, `keyringapp.ai`/`shopport.ai` → 키링,
+    `pickle.com` → 피클, `vooy.com` → 부이, `BIRD-`/`VY-` 코드 패턴도 인식
+  - **뮤즈는 6자리 코드만 입력**하면 자동 분류됩니다. `muse.ai/join` 공통 주소만
+    등록하면 누구 코드인지 알 수 없어 코드 입력을 요구합니다.
+  - 못 알아보는 주소는 종류를 직접 선택
+  - 초대장은 먼저 등록한 순서대로 뽑힙니다
+- 재사용 횟수: 초대장마다 남은 사용 횟수가 있고 뽑힐 때마다 1씩 차감되며, 0이 되면 소멸합니다.
+  기본 횟수는 등록 시 서비스별로 자동 설정됩니다(입력 부담 없음).
+  - 뮤즈 코드 20회, 피클 5회, 버드·키링·부이 1회
+  - 횟수를 바꾸려면 `lib/services.ts`의 `DEFAULT_USES` 상수만 고치면 됩니다.
+  - 재고는 '남은 뽑기 횟수' 합계로 표시됩니다.
+- 일련번호: 처음 등록하면 사람 기준 일련번호(예: `ABCD-EFGH`)가 부여되고,
+  여러 장을 등록해도 같은 번호로 묶입니다. 일련번호를 입력하면 사용현황(대기/뽑힘, 뽑힌 시간)을 조회할 수 있어요.
+- 뽑기: 버튼을 누르면 가장 오래된 초대장의 횟수가 1 차감되고, 링크는 뽑은 사람 화면에만 노출됩니다.
+  뮤즈를 뽑으면 코드와 함께 가입 주소(`muse.ai/join`)와 '가입 후 48시간 안에 코드 입력' 안내가 표시됩니다.
+  뽑힌 화면의 **'등록이 안 돼요, 다시 뽑기'** 버튼을 누르면 그 초대장은 폐기(소진 처리)되고
+  같은 슬롯에서 다음 초대장이 바로 나옵니다.
+- 최근 뽑힌 기록 표시 (링크 비공개)
+- 상단 배너 자리: `app/page.tsx`의 `BannerSlot` 컴포넌트에 나중에 배너를 넣으면 됩니다.
+
+## 로컬 실행
+
+```bash
+npm install
+cp .env.example .env.local   # 아래 Supabase 값 입력
+npm run dev                  # http://localhost:3000
+```
+
+환경변수를 설정하지 않으면 **데모 모드**(메모리 저장)로 실행됩니다.
+화면 확인용으로는 좋지만 서버가 재시작되면 데이터가 초기화되니, 실제 운영에는 Supabase 연결이 필요합니다.
+
+빌드 확인:
+
+```bash
+npm run build
+```
+
+## 1단계: Supabase 준비 (무료)
+
+1. [supabase.com](https://supabase.com)에 가입하고 **New project**로 프로젝트를 만듭니다.
+   - 이름은 아무거나, 비밀번호는 잘 보관하세요. 리전은 가까운 곳(예: Northeast Asia - Seoul)을 고르면 빠릅니다.
+2. 왼쪽 메뉴 **SQL Editor**를 열고, 이 저장소의 [`supabase/schema.sql`](supabase/schema.sql) 내용을
+   전부 붙여넣은 뒤 **Run**을 누릅니다. `invites`(초대장·남은 횟수)와
+   `invite_draws`(뽑힌 기록) 테이블이 생성됩니다. 이미 테이블이 있어도 다시 실행하면
+   새 컬럼만 추가됩니다.
+3. 왼쪽 메뉴 **Project Settings > API**에서 두 값을 복사합니다.
+   - **Project URL** → `SUPABASE_URL`
+   - **service_role** 키 → `SUPABASE_SERVICE_ROLE_KEY`
+     - ⚠️ `anon` 키가 아닙니다. service_role 키는 서버 전용 비밀 키이니
+       GitHub나 브라우저 코드에 절대 공개하지 마세요. 이 앱은 서버(API 라우트)에서만 이 키를 씁니다.
+     - 테이블에 RLS가 켜져 있고 공개 정책이 없어서, 초대 링크는 뽑은 사람에게만 서버를 통해 전달됩니다.
+
+## 2단계: Vercel 배포 (무료)
+
+1. 이 폴더를 GitHub 저장소에 올립니다. (`.env.local`은 `.gitignore`에 있어 올라가지 않습니다.)
+   - GitHub을 쓰기 싫으면 [Vercel CLI](https://vercel.com/docs/cli)로 `vercel` 명령을 실행해 바로 배포할 수도 있습니다.
+2. [vercel.com](https://vercel.com)에 가입하고 **Add New > Project**에서 저장소를 선택합니다.
+   - 프레임워크는 Next.js로 자동 인식됩니다. 빌드 설정은 기본값 그대로 두세요.
+3. 배포 전에 **Environment Variables**에 아래 두 개를 등록합니다.
+   - `SUPABASE_URL` = Supabase Project URL
+   - `SUPABASE_SERVICE_ROLE_KEY` = Supabase service_role 키
+4. **Deploy**를 누르면 `https://프로젝트이름.vercel.app` 주소가 생깁니다.
+   이 주소를 오픈카톡방·스레드에 홍보하면 됩니다.
+5. 나중에 코드를 수정해 GitHub에 푸시하면 Vercel이 자동으로 다시 배포합니다.
+   환경변수를 바꿨다면 Vercel 대시보드에서 **Redeploy**를 눌러야 반영됩니다.
+
+## 환경변수 정리
+
+| 이름 | 설명 | 어디서 얻나요 |
+| --- | --- | --- |
+| `SUPABASE_URL` | Supabase 프로젝트 주소 | Supabase > Project Settings > API > Project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | 서버 전용 비밀 키 | Supabase > Project Settings > API > service_role |
+
+로컬에서는 `.env.local` 파일에, Vercel에서는 프로젝트 Environment Variables에 넣습니다.
+
+## 폴더 구조
+
+```
+invite-vending/
+├── app/
+│   ├── page.tsx              # 메인 화면 (자판기 UI)
+│   ├── layout.tsx
+│   ├── globals.css
+│   └── api/
+│       ├── state/route.ts    # 재고·최근 기록 조회
+│       ├── invites/route.ts  # 초대장 등록 (자동 분류, 일련번호 부여)
+│       ├── draw/route.ts     # 뽑기 (즉시 사용 처리, 링크 반환)
+│       └── status/route.ts   # 일련번호로 사용현황 조회
+├── lib/
+│   ├── services.ts           # 서비스 목록, 설명, 링크 자동 분류 규칙
+│   └── store.ts              # Supabase 연동 (환경변수 없으면 데모 모드)
+├── supabase/
+│   └── schema.sql            # 테이블 생성 SQL
+├── .env.example
+└── README.md
+```
+
+## 운영 메모
+
+- **배너 추가**: `app/page.tsx`의 `BannerSlot` 컴포넌트 안에 이미지/링크를 넣으면 상단에 표시됩니다.
+- **썸네일**: 실제 로고 대신 색상+이니셜 플레이스홀더를 씁니다. 바꾸려면 `lib/services.ts`의 `gradient`/`initial`을 수정하세요.
+- **악용 방지**: 같은 링크 중복 등록은 막혀 있고, 뽑기는 동시에 눌러도 같은 횟수가 두 사람에게 가지 않게 처리했습니다.
+  뽑기 제한도 있습니다. 같은 브라우저에서는 슬롯당 하루 1번만 뽑을 수 있고(localStorage),
+  서버에서는 같은 IP의 짧은 시간 다회 뽑기(10분 5회·하루 20회)를 막습니다.
+  '등록이 안 돼요, 다시 뽑기'는 하루 3번까지만 허용됩니다. 제한값은 `lib/services.ts`의
+  `DRAW_LIMITS`에서 바꿀 수 있고, 제한에 걸리면 안내 문구가 표시됩니다.
+  IP는 해시로만 저장합니다.
+  다만 뽑은 사람이 실제로 가입하지 않으면 그 초대장은 소멸합니다(단순한 자판기 구조).
+- **무료 플랜 한도**: Supabase 무료 프로젝트는 일정 기간 사용하지 않으면 일시 정지될 수 있습니다.
+  접속이 안 되면 Supabase 대시보드에서 프로젝트를 다시 활성화하세요.

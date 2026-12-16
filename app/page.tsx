@@ -1,0 +1,740 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  DRAW_LIMITS,
+  MUSE_JOIN_URL,
+  SERVICES,
+  classifyInvite,
+  isMuseJoinLinkOnly,
+  serviceName,
+  type ServiceId,
+} from "@/lib/services";
+
+interface StateData {
+  counts: Record<ServiceId, number>;
+  totalDrawn: number;
+  recent: Array<{ service: ServiceId; drawn_at: string }>;
+  demo: boolean;
+}
+
+interface StatusItem {
+  service: ServiceId;
+  status: "available" | "drawn";
+  remaining_uses: number;
+  total_uses: number;
+  draw_count: number;
+  created_at: string;
+  last_drawn_at: string | null;
+  drawn_at: string | null;
+}
+
+const SERIAL_KEY = "invite-vending-serial";
+const DRAW_KEY = "invite-vending-draws";
+
+interface DrawRecord {
+  date: string;
+  slots: Partial<Record<ServiceId, boolean>>;
+  redraws: number;
+}
+
+function todayKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
+function loadDrawRecord(): DrawRecord {
+  try {
+    const raw = localStorage.getItem(DRAW_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as DrawRecord;
+      if (parsed.date === todayKey()) return parsed;
+    }
+  } catch {}
+  return { date: todayKey(), slots: {}, redraws: 0 };
+}
+
+function saveDrawRecord(r: DrawRecord) {
+  localStorage.setItem(DRAW_KEY, JSON.stringify(r));
+}
+
+function formatTime(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleString("ko-KR", {
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * 상단 배너 자리 (예정)
+ * 나중에 배너를 넣을 때 이 컴포넌트 안에 이미지/링크를 넣으면 됩니다.
+ * 예: return <a href="..."><img src="/banner.png" alt="..." /></a>;
+ */
+function BannerSlot() {
+  return null;
+}
+
+export default function Home() {
+  const [state, setState] = useState<StateData | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [openInfo, setOpenInfo] = useState<ServiceId | null>(null);
+  const [drawing, setDrawing] = useState<ServiceId | null>(null);
+  const [drawn, setDrawn] = useState<{
+    service: ServiceId;
+    link: string;
+    code?: string;
+    joinUrl?: string;
+  } | null>(null);
+  const [drawError, setDrawError] = useState("");
+
+  const [link, setLink] = useState("");
+  const [chosenService, setChosenService] = useState<ServiceId | null>(null);
+  const [registering, setRegistering] = useState(false);
+  const [registerError, setRegisterError] = useState("");
+  const [registered, setRegistered] = useState<{
+    serial: string;
+    isNewSerial: boolean;
+    service: ServiceId;
+  } | null>(null);
+  const [mySerial, setMySerial] = useState<string | null>(null);
+
+  const [statusSerial, setStatusSerial] = useState("");
+  const [statusItems, setStatusItems] = useState<StatusItem[] | null>(null);
+  const [statusError, setStatusError] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [drawRecord, setDrawRecord] = useState<DrawRecord>({
+    date: "",
+    slots: {},
+    redraws: 0,
+  });
+
+  const classified = link.trim() ? classifyInvite(link) : null;
+  const museJoinOnly = link.trim() ? isMuseJoinLinkOnly(link) : false;
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await fetch("/api/state", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "불러오기 실패");
+      setState(data);
+      setLoadError("");
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : "재고를 불러오지 못했어요.");
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    setDrawRecord(loadDrawRecord());
+    const saved = localStorage.getItem(SERIAL_KEY);
+    if (saved) {
+      setMySerial(saved);
+      setStatusSerial(saved);
+    }
+  }, [refresh]);
+
+  async function handleDraw(service: ServiceId) {
+    const record = loadDrawRecord();
+    if (record.slots[service]) {
+      setDrawError(
+        `${serviceName(service)} 초대장은 오늘 이미 뽑았어요. 슬롯당 하루 1번만 뽑을 수 있어요.`,
+      );
+      return;
+    }
+    if (!window.confirm(`${serviceName(service)} 초대장을 뽑을까요? 뽑으면 바로 사용 처리돼요.`)) return;
+    setDrawing(service);
+    setDrawError("");
+    setDrawn(null);
+    try {
+      const res = await fetch("/api/draw", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ service }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "뽑기에 실패했어요.");
+      setDrawn({ service, link: data.link, code: data.code, joinUrl: data.joinUrl });
+      const next = loadDrawRecord();
+      next.slots[service] = true;
+      saveDrawRecord(next);
+      setDrawRecord(next);
+      await refresh();
+    } catch (e) {
+      setDrawError(e instanceof Error ? e.message : "뽑기에 실패했어요.");
+    } finally {
+      setDrawing(null);
+    }
+  }
+
+  async function handleRedraw() {
+    if (!drawn) return;
+    if (loadDrawRecord().redraws >= DRAW_LIMITS.redrawPerDay) {
+      setDrawError(
+        `다시 뽑기는 하루 ${DRAW_LIMITS.redrawPerDay}번까지만 할 수 있어요. 내일 다시 시도해 주세요.`,
+      );
+      return;
+    }
+    if (
+      !window.confirm(
+        "이 초대장은 폐기하고 다음 초대장을 뽑을까요? 폐기한 초대장은 다시 나오지 않아요.",
+      )
+    )
+      return;
+    setDrawing(drawn.service);
+    setDrawError("");
+    try {
+      const res = await fetch("/api/draw", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ service: drawn.service, redrawLink: drawn.link }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setDrawn(null);
+        throw new Error(data.error ?? "다시 뽑기에 실패했어요.");
+      }
+      setDrawn({
+        service: drawn.service,
+        link: data.link,
+        code: data.code,
+        joinUrl: data.joinUrl,
+      });
+      const next = loadDrawRecord();
+      next.redraws += 1;
+      saveDrawRecord(next);
+      setDrawRecord(next);
+      await refresh();
+    } catch (e) {
+      setDrawError(e instanceof Error ? e.message : "다시 뽑기에 실패했어요.");
+      await refresh();
+    } finally {
+      setDrawing(null);
+    }
+  }
+
+  async function handleRegister() {
+    setRegistering(true);
+    setRegisterError("");
+    setRegistered(null);
+    try {
+      const res = await fetch("/api/invites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          link: link.trim(),
+          service: classified ?? chosenService,
+          serial: mySerial,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "등록에 실패했어요.");
+      localStorage.setItem(SERIAL_KEY, data.serial);
+      setMySerial(data.serial);
+      setStatusSerial(data.serial);
+      setRegistered(data);
+      setLink("");
+      setChosenService(null);
+      await refresh();
+    } catch (e) {
+      setRegisterError(e instanceof Error ? e.message : "등록에 실패했어요.");
+    } finally {
+      setRegistering(false);
+    }
+  }
+
+  async function handleStatus() {
+    setChecking(true);
+    setStatusError("");
+    setStatusItems(null);
+    try {
+      const res = await fetch("/api/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ serial: statusSerial }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "조회에 실패했어요.");
+      setStatusItems(data.items);
+    } catch (e) {
+      setStatusError(e instanceof Error ? e.message : "조회에 실패했어요.");
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const infoService = SERVICES.find((s) => s.id === openInfo);
+  const waiting = statusItems?.filter((i) => i.status === "available").length ?? 0;
+  const waitingUses =
+    statusItems
+      ?.filter((i) => i.status === "available")
+      .reduce((sum, i) => sum + i.remaining_uses, 0) ?? 0;
+  const used = statusItems?.filter((i) => i.status === "drawn").length ?? 0;
+
+  return (
+    <main style={styles.main}>
+      {/* ===== 상단 배너 영역 (나중에 배너 삽입 예정) ===== */}
+      <BannerSlot />
+
+      <header style={styles.header}>
+        <h1 style={styles.title}>초대장 품앗이 자판기</h1>
+        <p style={styles.subtitle}>
+          남는 초대장은 넣고, 필요한 초대장은 뽑아가세요. 뽑히면 등록한 분이
+          앱에서 바로 확인할 수 있어요.
+        </p>
+        {state && state.totalDrawn > 0 && (
+          <p style={styles.counter}>지금까지 {state.totalDrawn}장이 뽑혔어요</p>
+        )}
+        {state?.demo && (
+          <p style={styles.demoNotice}>
+            데모 모드예요. 데이터베이스가 연결되지 않아 서버가 재시작되면
+            초기화돼요.
+          </p>
+        )}
+        {loadError && <p style={styles.error}>{loadError}</p>}
+      </header>
+
+      {drawn && (
+        <section style={styles.drawnBox}>
+          <h2 style={styles.sectionTitle}>
+            {serviceName(drawn.service)} 초대장을 뽑았어요!
+          </h2>
+          {drawn.service === "muse" ? (
+            <>
+              <p style={styles.muted}>
+                뮤즈는 먼저 가입한 뒤, <strong>가입 후 48시간 안에</strong> 아래
+                코드를 입력해야 해요. 코드는 지금 화면에서만 보여요.
+              </p>
+              <p style={styles.serial}>{drawn.code ?? drawn.link}</p>
+              <p style={styles.drawnLink}>
+                가입 주소:{" "}
+                <a href={drawn.joinUrl ?? MUSE_JOIN_URL} target="_blank" rel="noreferrer">
+                  {drawn.joinUrl ?? MUSE_JOIN_URL}
+                </a>
+              </p>
+              <button
+                style={styles.secondaryButton}
+                onClick={() =>
+                  navigator.clipboard?.writeText(drawn.code ?? drawn.link)
+                }
+              >
+                코드 복사
+              </button>
+            </>
+          ) : (
+            <>
+              <p style={styles.muted}>
+                이 링크는 지금 화면에서만 보여요. 바로 사용해 주세요.
+              </p>
+              <p style={styles.drawnLink}>
+                {/^https?:\/\//.test(drawn.link) ? (
+                  <a href={drawn.link} target="_blank" rel="noreferrer">
+                    {drawn.link}
+                  </a>
+                ) : (
+                  drawn.link
+                )}
+              </p>
+              <button
+                style={styles.secondaryButton}
+                onClick={() => navigator.clipboard?.writeText(drawn.link)}
+              >
+                링크 복사
+              </button>
+            </>
+          )}
+          <div>
+            <button
+              style={styles.secondaryButton}
+              disabled={drawing !== null}
+              onClick={handleRedraw}
+            >
+              {drawing !== null ? "다시 뽑는 중…" : "등록이 안 돼요, 다시 뽑기"}
+            </button>
+            <p style={styles.muted}>
+              링크가 마감됐거나 등록이 안 되면 눌러 주세요. 이 초대장은
+              폐기되고 다음 초대장이 나와요.
+            </p>
+          </div>
+        </section>
+      )}
+      {drawError && <p style={styles.error}>{drawError}</p>}
+
+      <section style={styles.grid}>
+        {SERVICES.map((s) => {
+          const count = state?.counts[s.id] ?? 0;
+          const drawnToday = !!drawRecord.slots[s.id];
+          return (
+            <article key={s.id} style={styles.card}>
+              <div style={{ ...styles.thumb, background: s.gradient }}>
+                <span style={styles.thumbInitial}>{s.initial}</span>
+                <button
+                  style={styles.infoButton}
+                  aria-label={`${s.name} 설명 보기`}
+                  onClick={() => setOpenInfo(s.id)}
+                >
+                  ?
+                </button>
+              </div>
+              <h2 style={styles.cardName}>{s.name}</h2>
+              <p style={styles.stock}>
+                {state === null ? "재고 확인 중…" : count > 0 ? `${count}회 뽑을 수 있어요` : "품절"}
+              </p>
+              <button
+                style={{
+                  ...styles.drawButton,
+                  opacity: count > 0 && !drawnToday && drawing === null ? 1 : 0.45,
+                }}
+                disabled={count === 0 || drawnToday || drawing !== null}
+                onClick={() => handleDraw(s.id)}
+              >
+                {drawing === s.id
+                  ? "뽑는 중…"
+                  : drawnToday
+                    ? "오늘 뽑음"
+                    : "뽑기"}
+              </button>
+              {drawnToday && (
+                <p style={{ ...styles.stock, marginTop: 6 }}>
+                  슬롯당 하루 1번만 뽑을 수 있어요
+                </p>
+              )}
+            </article>
+          );
+        })}
+      </section>
+
+      <section style={styles.panel}>
+        <h2 style={styles.sectionTitle}>초대장 등록하기</h2>
+        <p style={styles.muted}>
+          초대 링크만 넣으면 자동으로 분류돼요. 뮤즈는 6자리 코드만 넣으면
+          돼요. 초대장은 먼저 등록한 순서대로 뽑히고, 여러 번 쓸 수 있는
+          초대장은 뽑힐 때마다 횟수가 차감돼요.
+        </p>
+        <p style={styles.muted}>
+          처음 등록하면 일련번호가 부여돼요. 일련번호를 기억하면 사용현황을
+          확인할 수 있어요. 여러 장을 등록해도 같은 일련번호로 묶여요.
+        </p>
+        <input
+          style={styles.input}
+          placeholder="초대 링크 또는 뮤즈 6자리 코드를 붙여넣어 주세요"
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+        />
+        {museJoinOnly ? (
+          <p style={styles.error}>
+            뮤즈 공통 가입 주소만으로는 등록할 수 없어요. 6자리 초대 코드를
+            입력해 주세요.
+          </p>
+        ) : (
+          link.trim() &&
+          (classified ? (
+            <p style={styles.classified}>
+              {serviceName(classified)} 초대장으로 분류됐어요.
+            </p>
+          ) : (
+            <div>
+              <p style={styles.muted}>어떤 초대장인지 알아볼 수 없어요. 종류를 골라 주세요.</p>
+              <div style={styles.chipRow}>
+                {SERVICES.map((s) => (
+                  <button
+                    key={s.id}
+                    style={{
+                      ...styles.chip,
+                      ...(chosenService === s.id ? styles.chipActive : {}),
+                    }}
+                    onClick={() => setChosenService(s.id)}
+                  >
+                    {s.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))
+        )}
+        <button
+          style={{
+            ...styles.primaryButton,
+            opacity: link.trim() && !registering ? 1 : 0.45,
+          }}
+          disabled={!link.trim() || museJoinOnly || registering}
+          onClick={handleRegister}
+        >
+          {registering ? "등록 중…" : "등록하기"}
+        </button>
+        {registerError && <p style={styles.error}>{registerError}</p>}
+        {registered && (
+          <div style={styles.successBox}>
+            <p>
+              {serviceName(registered.service)} 초대장이 등록됐어요.
+              {registered.isNewSerial
+                ? " 일련번호가 새로 부여됐어요."
+                : " 같은 일련번호로 등록됐어요."}
+            </p>
+            <p style={styles.serial}>{registered.serial}</p>
+            <p style={styles.muted}>
+              이 일련번호를 기억해 두면 사용현황을 확인할 수 있어요.
+            </p>
+            <button
+              style={styles.secondaryButton}
+              onClick={() => navigator.clipboard?.writeText(registered.serial)}
+            >
+              일련번호 복사
+            </button>
+          </div>
+        )}
+      </section>
+
+      <section style={styles.panel}>
+        <h2 style={styles.sectionTitle}>내 초대장 사용현황</h2>
+        <p style={styles.muted}>일련번호를 입력하면 내가 등록한 초대장이 뽑혔는지 확인할 수 있어요.</p>
+        <div style={styles.row}>
+          <input
+            style={{ ...styles.input, flex: 1 }}
+            placeholder="예: ABCD-EFGH"
+            value={statusSerial}
+            onChange={(e) => setStatusSerial(e.target.value.toUpperCase())}
+          />
+          <button
+            style={styles.primaryButtonInline}
+            disabled={!statusSerial.trim() || checking}
+            onClick={handleStatus}
+          >
+            {checking ? "조회 중…" : "조회"}
+          </button>
+        </div>
+        {statusError && <p style={styles.error}>{statusError}</p>}
+        {statusItems !== null &&
+          (statusItems.length === 0 ? (
+            <p style={styles.muted}>이 일련번호로 등록된 초대장이 없어요.</p>
+          ) : (
+            <div>
+              <p style={styles.muted}>
+                대기 중 {waiting}장 (남은 {waitingUses}회) · 소멸 {used}장
+              </p>
+              <ul style={styles.list}>
+                {statusItems.map((item, i) => (
+                  <li key={i} style={styles.listItem}>
+                    <span>{serviceName(item.service)} 초대장</span>
+                    <span>
+                      {item.status === "drawn"
+                        ? `다 뽑혔어요 (${item.draw_count}회 사용)`
+                        : item.draw_count > 0
+                          ? `${item.draw_count}회 뽑힘 · ${item.remaining_uses}회 남음`
+                          : `대기 중 (${item.remaining_uses}회)`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+      </section>
+
+      <section style={styles.panel}>
+        <h2 style={styles.sectionTitle}>최근 뽑힌 초대장</h2>
+        {state && state.recent.length > 0 ? (
+          <ul style={styles.list}>
+            {state.recent.map((r, i) => (
+              <li key={i} style={styles.listItem}>
+                <span>{serviceName(r.service)} 초대장</span>
+                <span style={styles.muted}>{formatTime(r.drawn_at)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p style={styles.muted}>아직 뽑힌 초대장이 없어요.</p>
+        )}
+      </section>
+
+      {infoService && (
+        <div style={styles.overlay} onClick={() => setOpenInfo(null)}>
+          <div style={styles.sheet} onClick={(e) => e.stopPropagation()}>
+            <div style={{ ...styles.thumb, background: infoService.gradient, height: 90 }}>
+              <span style={styles.thumbInitial}>{infoService.initial}</span>
+            </div>
+            <h2 style={{ ...styles.cardName, marginTop: 14 }}>{infoService.name}</h2>
+            <p style={styles.muted}>{infoService.description}</p>
+            <button style={styles.primaryButton} onClick={() => setOpenInfo(null)}>
+              닫기
+            </button>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
+
+const styles: Record<string, React.CSSProperties> = {
+  main: { maxWidth: 760, margin: "0 auto", padding: "28px 16px 56px" },
+  header: { textAlign: "center", marginBottom: 24 },
+  title: { fontSize: 36, fontWeight: 800, letterSpacing: -0.5 },
+  subtitle: { marginTop: 10, color: "#b9c0d4", lineHeight: 1.6 },
+  counter: {
+    display: "inline-block",
+    marginTop: 12,
+    padding: "4px 12px",
+    borderRadius: 999,
+    background: "#1e2436",
+    color: "#ffd166",
+    fontSize: 14,
+    fontWeight: 700,
+  },
+  demoNotice: { marginTop: 12, color: "#ffb347", fontSize: 14 },
+  grid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fill, minmax(128px, 1fr))",
+    gap: 12,
+    marginBottom: 20,
+  },
+  card: {
+    background: "#171c2b",
+    border: "1px solid #262e45",
+    borderRadius: 16,
+    padding: 12,
+    textAlign: "center",
+  },
+  thumb: {
+    position: "relative",
+    height: 92,
+    borderRadius: 12,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  thumbInitial: {
+    fontSize: 40,
+    fontWeight: 900,
+    color: "rgba(255,255,255,0.92)",
+    textShadow: "0 2px 10px rgba(0,0,0,0.25)",
+  },
+  infoButton: {
+    position: "absolute",
+    top: 6,
+    right: 6,
+    width: 24,
+    height: 24,
+    borderRadius: "50%",
+    border: "none",
+    background: "rgba(0,0,0,0.35)",
+    color: "#fff",
+    fontWeight: 800,
+  },
+  cardName: { fontSize: 18, fontWeight: 800, marginTop: 10 },
+  stock: { color: "#b9c0d4", fontSize: 14, margin: "4px 0 10px" },
+  drawButton: {
+    width: "100%",
+    padding: "10px 0",
+    borderRadius: 10,
+    border: "none",
+    background: "#ffd166",
+    color: "#1a1400",
+    fontSize: 16,
+    fontWeight: 800,
+  },
+  panel: {
+    background: "#171c2b",
+    border: "1px solid #262e45",
+    borderRadius: 16,
+    padding: 18,
+    marginBottom: 16,
+  },
+  sectionTitle: { fontSize: 20, fontWeight: 800, marginBottom: 8 },
+  muted: { color: "#b9c0d4", lineHeight: 1.6, fontSize: 15, marginBottom: 8 },
+  input: {
+    width: "100%",
+    padding: "12px 14px",
+    borderRadius: 10,
+    border: "1px solid #333d5c",
+    background: "#10131c",
+    color: "#f2f4fa",
+    fontSize: 16,
+    margin: "8px 0",
+  },
+  classified: { color: "#7ee2a8", fontWeight: 700, marginBottom: 8 },
+  chipRow: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 },
+  chip: {
+    padding: "8px 14px",
+    borderRadius: 999,
+    border: "1px solid #333d5c",
+    background: "#10131c",
+    color: "#f2f4fa",
+    fontWeight: 700,
+  },
+  chipActive: { background: "#ffd166", color: "#1a1400", borderColor: "#ffd166" },
+  primaryButton: {
+    width: "100%",
+    padding: "13px 0",
+    borderRadius: 10,
+    border: "none",
+    background: "#ffd166",
+    color: "#1a1400",
+    fontSize: 16,
+    fontWeight: 800,
+    marginTop: 6,
+  },
+  primaryButtonInline: {
+    padding: "0 20px",
+    borderRadius: 10,
+    border: "none",
+    background: "#ffd166",
+    color: "#1a1400",
+    fontSize: 16,
+    fontWeight: 800,
+  },
+  secondaryButton: {
+    padding: "9px 16px",
+    borderRadius: 10,
+    border: "1px solid #333d5c",
+    background: "transparent",
+    color: "#f2f4fa",
+    fontWeight: 700,
+    marginTop: 8,
+  },
+  row: { display: "flex", gap: 8, alignItems: "stretch" },
+  error: { color: "#ff8a8a", margin: "10px 0", lineHeight: 1.5 },
+  successBox: {
+    marginTop: 14,
+    padding: 14,
+    borderRadius: 12,
+    background: "#12251a",
+    border: "1px solid #1f4d33",
+    lineHeight: 1.6,
+  },
+  serial: { fontSize: 28, fontWeight: 900, letterSpacing: 2, margin: "6px 0" },
+  drawnBox: {
+    background: "#12251a",
+    border: "1px solid #1f4d33",
+    borderRadius: 16,
+    padding: 18,
+    marginBottom: 16,
+    wordBreak: "break-all",
+  },
+  drawnLink: { fontSize: 17, fontWeight: 700, lineHeight: 1.6, margin: "8px 0" },
+  list: { listStyle: "none" },
+  listItem: {
+    display: "flex",
+    justifyContent: "space-between",
+    gap: 12,
+    padding: "9px 0",
+    borderBottom: "1px solid #232a40",
+    fontSize: 15,
+  },
+  overlay: {
+    position: "fixed",
+    inset: 0,
+    background: "rgba(0,0,0,0.6)",
+    display: "flex",
+    alignItems: "flex-end",
+    justifyContent: "center",
+    zIndex: 50,
+  },
+  sheet: {
+    background: "#171c2b",
+    borderRadius: "20px 20px 0 0",
+    padding: 20,
+    width: "100%",
+    maxWidth: 480,
+  },
+};
