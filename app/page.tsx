@@ -69,6 +69,67 @@ interface DrawnResult {
   token?: string;
 }
 
+interface DrawnInviteView {
+  /** 코드 형태(뮤즈 6자리, BIRD-/VY- 코드 등)인지 링크 형태인지 */
+  kind: "code" | "link";
+  /** 화면에 보여줄 코드 또는 링크 */
+  value: string;
+  /** 복사 버튼이 클립보드에 넣을 값 */
+  copyValue: string;
+  /** '가입하러 가기' 버튼이 여는 주소 */
+  joinUrl: string;
+}
+
+/** 코드만 뽑힌 경우 가입하러 갈 서비스 주소 */
+const SERVICE_JOIN_URLS: Record<ServiceId, string> = {
+  muse: MUSE_JOIN_URL,
+  bird: "https://bird.naver.com",
+  keyring: "https://keyringapp.ai",
+  pickle: "https://pickle.com",
+  vooy: "https://vooy.com",
+};
+
+function isHttpUrl(value: string): boolean {
+  return /^https?:\/\/\S+$/i.test(value);
+}
+
+/** 스킴 없이 저장된 도메인 형태(pickle.com/i/…)도 링크로 봅니다. */
+function isBareDomainLink(value: string): boolean {
+  return /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?$/i.test(value);
+}
+
+/**
+ * 뽑은 초대장을 코드 형태와 링크 형태로 나눕니다.
+ * - 뮤즈 6자리, BIRD-/VY- 코드처럼 코드만 있으면 '코드 복사' + 서비스 가입 주소
+ * - http(s) 링크면 '링크 복사' + 그 링크 자체로 이동
+ */
+function getDrawnInviteView(drawn: DrawnResult): DrawnInviteView {
+  if (drawn.service === "muse") {
+    const code =
+      extractMuseCode(drawn.code ?? drawn.link) ?? drawn.code ?? drawn.link;
+    return {
+      kind: "code",
+      value: code,
+      copyValue: code,
+      joinUrl: drawn.joinUrl ?? MUSE_JOIN_URL,
+    };
+  }
+  const raw = (drawn.code ?? drawn.link).trim();
+  if (isHttpUrl(raw)) {
+    return { kind: "link", value: raw, copyValue: raw, joinUrl: raw };
+  }
+  if (!drawn.code && isBareDomainLink(raw)) {
+    const url = `https://${raw}`;
+    return { kind: "link", value: raw, copyValue: url, joinUrl: url };
+  }
+  return {
+    kind: "code",
+    value: raw,
+    copyValue: raw,
+    joinUrl: drawn.joinUrl ?? SERVICE_JOIN_URLS[drawn.service],
+  };
+}
+
 interface DrawnStore {
   date: string;
   byService: Partial<Record<ServiceId, DrawnResult>>;
@@ -150,6 +211,10 @@ export default function Home() {
   const [notice, setNotice] = useState<{ title: string; body: string } | null>(null);
   const drawnRef = useRef<HTMLElement | null>(null);
   const [drawError, setDrawError] = useState("");
+  // 복사한 초대장 값. 이 값과 지금 뽑은 초대장이 같을 때만
+  // '가입하러 가기' 버튼이 활성화됩니다. 새 초대장을 뽑으면 자동으로 비활성화돼요.
+  const [copiedInvite, setCopiedInvite] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState("");
 
   const [link, setLink] = useState("");
   const [chosenService, setChosenService] = useState<ServiceId | null>(null);
@@ -339,6 +404,34 @@ export default function Home() {
     }
   }
 
+  async function handleCopyInvite(value: string) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        throw new Error("clipboard unavailable");
+      }
+    } catch {
+      // 클립보드 API가 막힌 브라우저에서는 임시 입력칸으로 복사합니다.
+      try {
+        const textarea = document.createElement("textarea");
+        textarea.value = value;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(textarea);
+        if (!ok) throw new Error("copy failed");
+      } catch {
+        setCopyError("복사에 실패했어요. 코드나 링크를 직접 선택해 복사해 주세요.");
+        return;
+      }
+    }
+    setCopyError("");
+    setCopiedInvite(value);
+  }
+
   async function handleRegister() {
     setRegistering(true);
     setRegisterError("");
@@ -399,6 +492,52 @@ export default function Home() {
       .reduce((sum, i) => sum + i.remaining_uses, 0) ?? 0;
   const used = statusItems?.filter((i) => i.status === "drawn").length ?? 0;
 
+  const drawnView = drawn ? getDrawnInviteView(drawn) : null;
+  const inviteCopied =
+    drawnView !== null && copiedInvite === drawnView.copyValue;
+
+  function renderCopyButton(style: React.CSSProperties) {
+    if (!drawnView) return null;
+    return (
+      <button style={style} onClick={() => handleCopyInvite(drawnView.copyValue)}>
+        {drawnView.kind === "code" ? "코드 복사" : "링크 복사"}
+      </button>
+    );
+  }
+
+  function renderJoinButton() {
+    if (!drawnView) return null;
+    return (
+      <button
+        style={{
+          ...styles.joinButton,
+          ...(inviteCopied ? styles.joinButtonActive : styles.joinButtonDisabled),
+        }}
+        disabled={!inviteCopied}
+        aria-disabled={!inviteCopied}
+        onClick={() =>
+          window.open(drawnView.joinUrl, "_blank", "noopener,noreferrer")
+        }
+      >
+        가입하러 가기
+      </button>
+    );
+  }
+
+  function renderCopyHint() {
+    if (!drawnView) return null;
+    if (copyError) return <p style={styles.error}>{copyError}</p>;
+    return (
+      <p style={styles.muted}>
+        {inviteCopied
+          ? "복사됐어요. 이제 가입하러 가기를 눌러 주세요."
+          : drawnView.kind === "code"
+            ? "먼저 코드를 복사하면 가입하러 가기가 활성화돼요."
+            : "먼저 링크를 복사하면 가입하러 가기가 활성화돼요."}
+      </p>
+    );
+  }
+
   return (
     <main style={styles.main}>
       {/* ===== 상단 배너 영역 (나중에 배너 삽입 예정) ===== */}
@@ -422,61 +561,34 @@ export default function Home() {
         {loadError && <p style={styles.error}>{loadError}</p>}
       </header>
 
-      {drawn && (
+      {drawn && drawnView && (
         <section style={styles.drawnBox} ref={drawnRef}>
           <h2 style={styles.sectionTitle}>
             {serviceName(drawn.service)} 초대장을 뽑았어요!
           </h2>
-          {drawn.service === "muse" ? (
+          {drawnView.kind === "code" ? (
             <>
               <p style={styles.muted}>
-                뮤즈는 먼저 가입한 뒤, <strong>가입 후 48시간 안에</strong> 아래
-                코드를 입력해야 해요. 코드는 지금 화면에서만 보여요.
+                이 코드를 바로 사용해 주세요.
+                {drawn.service === "muse" && (
+                  <>
+                    {" "}
+                    먼저 가입한 뒤 <strong>가입 후 48시간 안에</strong> 코드를
+                    입력해야 해요.
+                  </>
+                )}
               </p>
-              <p style={styles.serial}>
-                {extractMuseCode(drawn.code ?? drawn.link) ?? drawn.code ?? drawn.link}
-              </p>
-              <p style={styles.drawnLink}>
-                가입 주소:{" "}
-                <a href={drawn.joinUrl ?? MUSE_JOIN_URL} target="_blank" rel="noreferrer">
-                  {drawn.joinUrl ?? MUSE_JOIN_URL}
-                </a>
-              </p>
-              <button
-                style={styles.secondaryButton}
-                onClick={() =>
-                  navigator.clipboard?.writeText(
-                    extractMuseCode(drawn.code ?? drawn.link) ??
-                      drawn.code ??
-                      drawn.link,
-                  )
-                }
-              >
-                코드 복사
-              </button>
+              <p style={styles.serial}>{drawnView.value}</p>
             </>
           ) : (
             <>
-              <p style={styles.muted}>
-                이 링크는 지금 화면에서만 보여요. 바로 사용해 주세요.
-              </p>
-              <p style={styles.drawnLink}>
-                {/^https?:\/\//.test(drawn.link) ? (
-                  <a href={drawn.link} target="_blank" rel="noreferrer">
-                    {drawn.link}
-                  </a>
-                ) : (
-                  drawn.link
-                )}
-              </p>
-              <button
-                style={styles.secondaryButton}
-                onClick={() => navigator.clipboard?.writeText(drawn.link)}
-              >
-                링크 복사
-              </button>
+              <p style={styles.muted}>이 링크를 바로 사용해 주세요.</p>
+              <p style={styles.drawnLink}>{drawnView.value}</p>
             </>
           )}
+          {renderCopyButton(styles.secondaryButton)}
+          {renderJoinButton()}
+          {renderCopyHint()}
           <div>
             <button
               style={styles.secondaryButton}
@@ -486,7 +598,7 @@ export default function Home() {
               {drawing !== null ? "다시 뽑는 중…" : "등록이 안 돼요, 다시 뽑기"}
             </button>
             <p style={styles.muted}>
-              링크가 마감됐거나 등록이 안 되면 눌러 주세요. 이 초대장은
+              초대장이 마감됐거나 등록이 안 되면 눌러 주세요. 이 초대장은
               폐기되고 다음 초대장이 나와요.
             </p>
           </div>
@@ -714,28 +826,32 @@ export default function Home() {
         )}
       </section>
 
-      {drawn && showDrawn && (
+      {drawn && drawnView && showDrawn && (
         <div style={{ ...styles.overlay, alignItems: "center", zIndex: 60 }} onClick={() => setShowDrawn(false)}>
           <div style={{ ...styles.sheet, borderRadius: 20, margin: 16, wordBreak: "break-all" }} onClick={(e) => e.stopPropagation()}>
             <h2 style={styles.sectionTitle}>{serviceName(drawn.service)} 초대장을 뽑았어요!</h2>
-            {drawn.service === "muse" ? (
+            {drawnView.kind === "code" ? (
               <>
-                <p style={styles.muted}>가입 후 48시간 안에 아래 코드를 입력해 주세요.</p>
-                <p style={styles.serial}>{extractMuseCode(drawn.code ?? drawn.link) ?? drawn.code ?? drawn.link}</p>
-                <p style={styles.drawnLink}><a href={drawn.joinUrl ?? MUSE_JOIN_URL} target="_blank" rel="noreferrer">{drawn.joinUrl ?? MUSE_JOIN_URL}</a></p>
-                <button style={styles.primaryButton} onClick={() => navigator.clipboard?.writeText(extractMuseCode(drawn.code ?? drawn.link) ?? drawn.code ?? drawn.link)}>코드 복사</button>
-                <a href={drawn.joinUrl ?? MUSE_JOIN_URL} target="_blank" rel="noreferrer" style={{ ...styles.primaryButton, display: "block", textAlign: "center", textDecoration: "none", boxSizing: "border-box" }}>가입하러 가기</a>
+                <p style={styles.muted}>
+                  이 코드를 바로 사용해 주세요.
+                  {drawn.service === "muse" &&
+                    " 먼저 가입한 뒤 가입 후 48시간 안에 코드를 입력해야 해요."}{" "}
+                  닫아도 오늘 안에는 다시 볼 수 있어요.
+                </p>
+                <p style={styles.serial}>{drawnView.value}</p>
               </>
             ) : (
               <>
-                <p style={styles.muted}>이 링크를 바로 사용해 주세요. 닫아도 오늘 안에는 화면 위쪽에서 다시 볼 수 있어요.</p>
-                <p style={styles.drawnLink}>{/^https?:\/\//.test(drawn.link) ? <a href={drawn.link} target="_blank" rel="noreferrer">{drawn.link}</a> : drawn.link}</p>
-                <button style={styles.primaryButton} onClick={() => navigator.clipboard?.writeText(drawn.link)}>링크 복사</button>
-                {/^https?:\/\//.test(drawn.link) && (
-                  <a href={drawn.link} target="_blank" rel="noreferrer" style={{ ...styles.primaryButton, display: "block", textAlign: "center", textDecoration: "none", boxSizing: "border-box" }}>가입하러 가기</a>
-                )}
+                <p style={styles.muted}>
+                  이 링크를 바로 사용해 주세요. 닫아도 오늘 안에는 다시 볼 수
+                  있어요.
+                </p>
+                <p style={styles.drawnLink}>{drawnView.value}</p>
               </>
             )}
+            {renderCopyButton(styles.primaryButton)}
+            {renderJoinButton()}
+            {renderCopyHint()}
             <button style={{ ...styles.secondaryButton, width: "100%" }} disabled={drawing !== null} onClick={handleRedraw}>{drawing !== null ? "다시 뽑는 중…" : "등록이 안 돼요, 다시 뽑기"}</button>
             <button style={{ ...styles.secondaryButton, width: "100%" }} onClick={() => setShowDrawn(false)}>닫기</button>
           </div>
@@ -960,6 +1076,25 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#f2f4fa",
     fontWeight: 700,
     marginTop: 8,
+  },
+  joinButton: {
+    width: "100%",
+    padding: "13px 0",
+    borderRadius: 10,
+    border: "none",
+    fontSize: 16,
+    fontWeight: 800,
+    marginTop: 6,
+  },
+  joinButtonActive: {
+    background: "#3b82f6",
+    color: "#ffffff",
+    cursor: "pointer",
+  },
+  joinButtonDisabled: {
+    background: "#262e45",
+    color: "#8b95b5",
+    cursor: "not-allowed",
   },
   row: { display: "flex", gap: 8, alignItems: "stretch" },
   error: { color: "#ff8a8a", margin: "10px 0", lineHeight: 1.5 },
