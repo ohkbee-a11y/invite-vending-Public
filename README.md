@@ -30,6 +30,10 @@
   뽑힌 화면의 **'등록이 안 돼요, 다시 뽑기'** 버튼을 누르면 그 초대장은 폐기(소진 처리)되고
   같은 슬롯에서 다음 초대장이 바로 나옵니다.
 - 최근 뽑힌 기록 표시 (링크 비공개)
+- 관리자 페이지: 주소 뒤에 `/admin`을 붙여 들어가면(메인 화면에는 링크가 없습니다)
+  `ADMIN_PASSWORD` 비밀번호로 로그인해 실제 재고 목록(서비스, 일부 가린 링크/코드,
+  남은 횟수, 등록 일련번호, 등록 시각)을 보고, 항목 삭제와 남은 횟수 조정을 할 수 있습니다.
+  비밀번호 검증은 서버에서 하며, 틀리면 목록을 주지 않습니다.
 - 상단 배너 자리: `app/page.tsx`의 `BannerSlot` 컴포넌트에 나중에 배너를 넣으면 됩니다.
 
 ## 로컬 실행
@@ -70,9 +74,11 @@ npm run build
    - GitHub을 쓰기 싫으면 [Vercel CLI](https://vercel.com/docs/cli)로 `vercel` 명령을 실행해 바로 배포할 수도 있습니다.
 2. [vercel.com](https://vercel.com)에 가입하고 **Add New > Project**에서 저장소를 선택합니다.
    - 프레임워크는 Next.js로 자동 인식됩니다. 빌드 설정은 기본값 그대로 두세요.
-3. 배포 전에 **Environment Variables**에 아래 두 개를 등록합니다.
+3. 배포 전에 **Environment Variables**에 아래 세 개를 등록합니다.
    - `SUPABASE_URL` = Supabase Project URL
    - `SUPABASE_SERVICE_ROLE_KEY` = Supabase service_role 키
+   - `ADMIN_PASSWORD` = 관리자 페이지(`/admin`) 비밀번호 (직접 정하세요.
+     설정하지 않으면 관리자 페이지가 열리지 않습니다.)
 4. **Deploy**를 누르면 `https://프로젝트이름.vercel.app` 주소가 생깁니다.
    이 주소를 오픈카톡방·스레드에 홍보하면 됩니다.
 5. 나중에 코드를 수정해 GitHub에 푸시하면 Vercel이 자동으로 다시 배포합니다.
@@ -84,6 +90,7 @@ npm run build
 | --- | --- | --- |
 | `SUPABASE_URL` | Supabase 프로젝트 주소 | Supabase > Project Settings > API > Project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | 서버 전용 비밀 키 | Supabase > Project Settings > API > service_role |
+| `ADMIN_PASSWORD` | 관리자 페이지(`/admin`) 로그인 비밀번호 | 직접 정해서 입력 (미설정 시 관리자 페이지 비활성화) |
 
 로컬에서는 `.env.local` 파일에, Vercel에서는 프로젝트 Environment Variables에 넣습니다.
 
@@ -93,13 +100,15 @@ npm run build
 invite-vending/
 ├── app/
 │   ├── page.tsx              # 메인 화면 (자판기 UI)
+│   ├── admin/page.tsx        # 관리자 화면 (메인에 링크 없음, /admin 직접 접속)
 │   ├── layout.tsx
 │   ├── globals.css
 │   └── api/
 │       ├── state/route.ts    # 재고·최근 기록 조회
 │       ├── invites/route.ts  # 초대장 등록 (자동 분류, 일련번호 부여)
 │       ├── draw/route.ts     # 뽑기 (즉시 사용 처리, 링크 반환)
-│       └── status/route.ts   # 일련번호로 사용현황 조회
+│       ├── status/route.ts   # 일련번호로 사용현황 조회
+│       └── admin/route.ts    # 관리자 목록·삭제·횟수 조정 (비밀번호 서버 검증)
 ├── lib/
 │   ├── services.ts           # 서비스 목록, 설명, 링크 자동 분류 규칙
 │   └── store.ts              # Supabase 연동 (환경변수 없으면 데모 모드)
@@ -111,6 +120,11 @@ invite-vending/
 
 ## 운영 메모
 
+- **관리자 페이지**: `https://프로젝트이름.vercel.app/admin`으로 직접 접속합니다.
+  메인 화면에는 링크나 버튼이 없습니다. `ADMIN_PASSWORD`로 로그인하면 실제 재고 목록을 보고
+  항목을 삭제하거나 남은 횟수를 조정할 수 있습니다(0으로 만들면 소멸, 1 이상이면 다시 대기 상태).
+  링크/코드는 일부만 가려서 보여주며, 비밀번호가 틀리면 목록을 주지 않습니다.
+  비밀번호를 바꾸려면 Vercel 환경변수 `ADMIN_PASSWORD`를 수정하고 재배포하세요.
 - **배너 추가**: `app/page.tsx`의 `BannerSlot` 컴포넌트 안에 이미지/링크를 넣으면 상단에 표시됩니다.
 - **썸네일**: 각 앱 아이콘 이미지를 `public/icons/`에 넣어 씁니다. 바꾸려면 이미지 파일을 교체하거나 `lib/services.ts`의 `icon` 경로를 수정하세요.
 - **악용 방지**: 같은 링크 중복 등록은 막혀 있고, 뽑기는 동시에 눌러도 같은 횟수가 두 사람에게 가지 않게 처리했습니다.

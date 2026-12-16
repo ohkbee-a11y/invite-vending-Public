@@ -384,3 +384,94 @@ export async function discardAndDraw(
   if (error) throw error;
   return drawInvite(service, { ipHash: opts.ipHash, kind: "redraw" });
 }
+
+// ---- 관리자 ----
+
+export interface AdminInviteItem {
+  id: string;
+  service: ServiceId;
+  link: string;
+  owner_serial: string;
+  status: "available" | "drawn";
+  remaining_uses: number;
+  total_uses: number;
+  draw_count: number;
+  created_at: string;
+  last_drawn_at: string | null;
+  drawn_at: string | null;
+}
+
+/** 관리자용 전체 재고 목록 (소멸한 항목 포함, 오래된 순). */
+export async function listAllInvites(): Promise<AdminInviteItem[]> {
+  if (isDemoMode) {
+    return [...memory()]
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
+      .map((r) => ({ ...r }));
+  }
+  const { data, error } = await db()
+    .from("invites")
+    .select(
+      "id, service, link, owner_serial, status, remaining_uses, total_uses, draw_count, created_at, last_drawn_at, drawn_at",
+    )
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as AdminInviteItem[];
+}
+
+/** 관리자용 항목 삭제. 삭제된 항목이 있으면 true. */
+export async function deleteInvite(id: string): Promise<boolean> {
+  if (isDemoMode) {
+    const rows = memory();
+    const idx = rows.findIndex((r) => r.id === id);
+    if (idx < 0) return false;
+    rows.splice(idx, 1);
+    return true;
+  }
+  const { data, error } = await db()
+    .from("invites")
+    .delete()
+    .eq("id", id)
+    .select("id");
+  if (error) throw error;
+  return !!data && data.length > 0;
+}
+
+/**
+ * 관리자용 남은 횟수 조정. 0으로 만들면 소멸(drawn) 처리되고,
+ * 1 이상으로 만들면 다시 뽑을 수 있는 상태(available)가 됩니다.
+ */
+export async function setRemainingUses(
+  id: string,
+  remainingUses: number,
+): Promise<boolean> {
+  const remaining = Math.max(0, Math.floor(remainingUses));
+  const now = new Date().toISOString();
+  if (isDemoMode) {
+    const row = memory().find((r) => r.id === id);
+    if (!row) return false;
+    row.remaining_uses = remaining;
+    row.total_uses = Math.max(row.total_uses, remaining);
+    row.status = remaining > 0 ? "available" : "drawn";
+    row.drawn_at = remaining > 0 ? null : now;
+    return true;
+  }
+  const { data: current, error: readError } = await db()
+    .from("invites")
+    .select("total_uses")
+    .eq("id", id)
+    .limit(1);
+  if (readError) throw readError;
+  if (!current || current.length === 0) return false;
+  const { data, error } = await db()
+    .from("invites")
+    .update({
+      remaining_uses: remaining,
+      total_uses: Math.max(current[0].total_uses ?? 1, remaining, 1),
+      status: remaining > 0 ? "available" : "drawn",
+      drawn_at: remaining > 0 ? null : now,
+    })
+    .eq("id", id)
+    .select("id");
+  if (error) throw error;
+  return !!data && data.length > 0;
+}
