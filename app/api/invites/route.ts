@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { registerInvite } from "@/lib/store";
 import {
   classifyInvite,
+  extractInvite,
   extractMuseCode,
   isMuseJoinLinkOnly,
   isValidInviteLink,
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           error:
-            "뮤즈는 공통 가입 주소만으로는 등록할 수 없어요. 6자리 초대 코드를 입력해 주세요.",
+            "뮤즈는 공통 가입 주소만으로는 등록할 수 없어요. 코드가 들어 있는 초대 문구나 링크를 그대로 붙여넣어 주세요.",
           needMuseCode: true,
         },
         { status: 400 },
@@ -48,14 +49,15 @@ export async function POST(req: Request) {
       service = chosen;
     }
 
+    // 초대 문구 전체를 붙여넣었으면 추출한 링크/코드만 저장합니다.
     // 뮤즈는 링크가 아니라 6자리 코드만 저장합니다.
-    let link = rawLink;
+    let link = extractInvite(rawLink)?.link ?? rawLink;
     if (service === "muse") {
       const code = extractMuseCode(rawLink);
       if (!code) {
         return NextResponse.json(
           {
-            error: "뮤즈 초대 코드는 6자리예요. 코드를 입력해 주세요.",
+            error: "뮤즈 초대 코드를 찾을 수 없어요. 코드가 들어 있는 초대 문구나 링크를 그대로 붙여넣어 주세요.",
             needMuseCode: true,
           },
           { status: 400 },

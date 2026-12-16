@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { createHash } from "crypto";
 import { discardAndDraw, drawInvite, RateLimitError } from "@/lib/store";
-import { MUSE_JOIN_URL, SERVICES, type ServiceId } from "@/lib/services";
+import {
+  extractMuseCode,
+  MUSE_JOIN_URL,
+  SERVICES,
+  type ServiceId,
+} from "@/lib/services";
 
 export const dynamic = "force-dynamic";
 
@@ -34,8 +39,10 @@ export async function POST(req: Request) {
     return NextResponse.json({
       ...result,
       service,
-      // 뮤즈는 코드와 함께 공통 가입 주소를 안내합니다.
-      ...(service === "muse" ? { code: result.link, joinUrl: MUSE_JOIN_URL } : {}),
+      // 뮤즈는 문구 전체가 저장돼 있어도 6자리 코드만 꺼내 안내합니다.
+      ...(service === "muse"
+        ? { code: extractMuseCode(result.link) ?? result.link, joinUrl: MUSE_JOIN_URL }
+        : {}),
     });
   } catch (e) {
     if (e instanceof RateLimitError) {

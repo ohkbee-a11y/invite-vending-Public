@@ -6,6 +6,7 @@ import {
   MUSE_JOIN_URL,
   SERVICES,
   classifyInvite,
+  extractMuseCode,
   isMuseJoinLinkOnly,
   serviceName,
   type ServiceId,
@@ -307,7 +308,9 @@ export default function Home() {
                 뮤즈는 먼저 가입한 뒤, <strong>가입 후 48시간 안에</strong> 아래
                 코드를 입력해야 해요. 코드는 지금 화면에서만 보여요.
               </p>
-              <p style={styles.serial}>{drawn.code ?? drawn.link}</p>
+              <p style={styles.serial}>
+                {extractMuseCode(drawn.code ?? drawn.link) ?? drawn.code ?? drawn.link}
+              </p>
               <p style={styles.drawnLink}>
                 가입 주소:{" "}
                 <a href={drawn.joinUrl ?? MUSE_JOIN_URL} target="_blank" rel="noreferrer">
@@ -317,7 +320,11 @@ export default function Home() {
               <button
                 style={styles.secondaryButton}
                 onClick={() =>
-                  navigator.clipboard?.writeText(drawn.code ?? drawn.link)
+                  navigator.clipboard?.writeText(
+                    extractMuseCode(drawn.code ?? drawn.link) ??
+                      drawn.code ??
+                      drawn.link,
+                  )
                 }
               >
                 코드 복사
@@ -428,24 +435,24 @@ export default function Home() {
       <section style={styles.panel} id="register">
         <h2 style={styles.sectionTitle}>초대장 등록하기</h2>
         <p style={styles.muted}>
-          초대 링크만 넣으면 자동으로 분류돼요. 뮤즈는 6자리 코드만 넣으면
-          돼요. 초대장은 먼저 등록한 순서대로 뽑히고, 여러 번 쓸 수 있는
+          초대 문구나 링크를 그대로 붙여넣으면 자동으로 분류돼요. 초대장은 먼저 등록한 순서대로 뽑히고, 여러 번 쓸 수 있는
           초대장은 뽑힐 때마다 횟수가 차감돼요.
         </p>
         <p style={styles.muted}>
           처음 등록하면 일련번호가 부여돼요. 일련번호를 기억하면 사용현황을
           확인할 수 있어요. 여러 장을 등록해도 같은 일련번호로 묶여요.
         </p>
-        <input
-          style={styles.input}
-          placeholder="초대 링크 또는 뮤즈 6자리 코드를 붙여넣어 주세요"
+        <textarea
+          style={{ ...styles.input, resize: "vertical" }}
+          rows={3}
+          placeholder="초대 문구나 링크를 그대로 붙여넣어 주세요"
           value={link}
           onChange={(e) => setLink(e.target.value)}
         />
         {museJoinOnly ? (
           <p style={styles.error}>
-            뮤즈 공통 가입 주소만으로는 등록할 수 없어요. 6자리 초대 코드를
-            입력해 주세요.
+            뮤즈 공통 가입 주소만으로는 등록할 수 없어요. 코드가 들어 있는
+            초대 문구나 링크를 그대로 붙여넣어 주세요.
           </p>
         ) : (
           link.trim() &&
