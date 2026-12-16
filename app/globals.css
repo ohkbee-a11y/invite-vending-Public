@@ -5,7 +5,24 @@ body {
   background: #10131c;
   color: #f2f4fa;
   word-break: keep-all;
+  position: relative;
 }
+/* 뮤즈 인형이 피클 인형을 안은 배경 그림 — 은은하게, 가독성 방해 없이 */
+body::before {
+  content: "";
+  position: fixed;
+  right: -60px;
+  bottom: -40px;
+  width: min(72vw, 540px);
+  aspect-ratio: 1320 / 1301;
+  background: url("/background.jpg") center / contain no-repeat;
+  opacity: 0.16;
+  pointer-events: none;
+  z-index: 0;
+  -webkit-mask-image: radial-gradient(ellipse 72% 72% at 55% 55%, #000 55%, transparent 100%);
+  mask-image: radial-gradient(ellipse 72% 72% at 55% 55%, #000 55%, transparent 100%);
+}
+main { position: relative; z-index: 1; }
 button { font-family: inherit; cursor: pointer; }
 input { font-family: inherit; }
 a { color: #7cc4ff; }
