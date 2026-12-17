@@ -599,7 +599,7 @@ export default function Home() {
       <BannerSlot />
 
       <header style={styles.header}>
-        <h1 style={styles.title}>초대장 품앗이 자판기</h1>
+        <h1 style={styles.title}>AI비서 초대장 품앗이 자판기</h1>
         <p style={styles.subtitle}>
           남는 초대장은 넣고, 필요한 건 하루 한 번씩 뽑아가세요.
           {state && state.totalDrawn > 0 && (
