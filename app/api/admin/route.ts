@@ -1,11 +1,15 @@
 import { createHash, timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
 import {
+  clearAttempts,
   deleteInvite,
   listAllInvites,
+  reserveAttempt,
   setRemainingUses,
   type AdminInviteItem,
 } from "@/lib/store";
+import { clientIpHash } from "@/lib/request";
+import { ADMIN_LOGIN_LIMITS, MAX_ADMIN_USES } from "@/lib/services";
 
 export const dynamic = "force-dynamic";
 
@@ -55,12 +59,21 @@ export async function POST(req: Request) {
         { status: 503 },
       );
     }
+    // 잠긴 동안에는 맞는 비밀번호도 막아, 응답으로 정답을 알아낼 수 없게 합니다.
+    const ipHash = clientIpHash(req);
+    if (!(await reserveAttempt("admin-login", ipHash, ADMIN_LOGIN_LIMITS))) {
+      return NextResponse.json(
+        { error: "비밀번호를 여러 번 틀렸어요. 15분 뒤에 다시 시도해 주세요." },
+        { status: 429 },
+      );
+    }
     if (auth !== "ok") {
       return NextResponse.json(
         { error: "비밀번호가 올바르지 않아요." },
         { status: 401 },
       );
     }
+    await clearAttempts("admin-login", ipHash);
 
     const action = typeof body.action === "string" ? body.action : "list";
 
@@ -81,10 +94,17 @@ export async function POST(req: Request) {
       }
     } else if (action === "setUses") {
       const id = typeof body.id === "string" ? body.id : "";
-      const remainingUses = Number(body.remainingUses);
-      if (!id || !Number.isFinite(remainingUses) || remainingUses < 0) {
+      // 빈 값·null을 Number()로 바꾸면 0이 되어 초대장이 소멸하므로 숫자만 받습니다.
+      const remainingUses: unknown = body.remainingUses;
+      if (
+        !id ||
+        typeof remainingUses !== "number" ||
+        !Number.isInteger(remainingUses) ||
+        remainingUses < 0 ||
+        remainingUses > MAX_ADMIN_USES
+      ) {
         return NextResponse.json(
-          { error: "남은 횟수는 0 이상의 숫자로 입력해 주세요." },
+          { error: `남은 횟수는 0–${MAX_ADMIN_USES} 사이의 정수로 입력해 주세요.` },
           { status: 400 },
         );
       }

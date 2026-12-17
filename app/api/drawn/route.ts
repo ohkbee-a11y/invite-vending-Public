@@ -1,12 +1,8 @@
 import { NextResponse } from "next/server";
-import { createHash } from "crypto";
 import { getDrawnInvite } from "@/lib/store";
-import {
-  extractMuseCode,
-  MUSE_JOIN_URL,
-  SERVICES,
-  type ServiceId,
-} from "@/lib/services";
+import { extractMuseCode } from "@/lib/invite-parser";
+import { clientIpHash } from "@/lib/request";
+import { MUSE_JOIN_URL, SERVICES, type ServiceId } from "@/lib/services";
 
 export const dynamic = "force-dynamic";
 
@@ -26,13 +22,7 @@ export async function POST(req: Request) {
       typeof body.token === "string" && body.token.trim()
         ? body.token.trim()
         : null;
-    const ip =
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      req.headers.get("x-real-ip") ||
-      "";
-    const ipHash = ip
-      ? createHash("sha256").update(ip).digest("hex")
-      : null;
+    const ipHash = clientIpHash(req);
     const result = await getDrawnInvite({ service, token, ipHash });
     if (!result) {
       return NextResponse.json(

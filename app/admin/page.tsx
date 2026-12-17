@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { SERVICES, type ServiceId } from "@/lib/services";
+import { MAX_ADMIN_USES, SERVICES, type ServiceId } from "@/lib/services";
 
 interface AdminItem {
   id: string;
@@ -70,6 +70,17 @@ export default function AdminPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function applyUses(item: AdminItem, remainingUses: number) {
+    if (
+      remainingUses === 0 &&
+      !window.confirm(
+        `${serviceName(item.service)} 초대장(${item.masked_link})의 남은 횟수를 0으로 바꿀까요? 더 이상 뽑히지 않아요.`,
+      )
+    )
+      return;
+    void callAdmin({ action: "setUses", id: item.id, remainingUses });
   }
 
   const summary = useMemo(() => {
@@ -173,6 +184,8 @@ export default function AdminPage() {
             <div style={styles.cardList}>
               {visible.map((item) => {
                 const editValue = edits[item.id] ?? String(item.remaining_uses);
+                const editValid =
+                  /^\d+$/.test(editValue) && Number(editValue) <= MAX_ADMIN_USES;
                 return (
                   <article key={item.id} style={styles.card}>
                     <div style={styles.cardHead}>
@@ -193,10 +206,10 @@ export default function AdminPage() {
                     <div style={styles.cardActions}>
                       <span style={styles.usesLabel}>남은 횟수</span>
                       <div style={styles.usesRow}>
-                        <button type="button" disabled={busy || item.remaining_uses <= 0} onClick={() => void callAdmin({ action: "setUses", id: item.id, remainingUses: item.remaining_uses - 1 })} style={styles.smallButton} aria-label="남은 횟수 1 줄이기">−</button>
-                        <input type="number" min={0} value={editValue} onChange={(e) => setEdits((prev) => ({ ...prev, [item.id]: e.target.value }))} style={styles.usesInput} aria-label="남은 횟수" />
-                        <button type="button" disabled={busy} onClick={() => void callAdmin({ action: "setUses", id: item.id, remainingUses: item.remaining_uses + 1 })} style={styles.smallButton} aria-label="남은 횟수 1 늘리기">+</button>
-                        <button type="button" disabled={busy || editValue === String(item.remaining_uses)} onClick={() => void callAdmin({ action: "setUses", id: item.id, remainingUses: Number(editValue) })} style={styles.smallButton}>적용</button>
+                        <button type="button" disabled={busy || item.remaining_uses <= 0} onClick={() => applyUses(item, item.remaining_uses - 1)} style={styles.smallButton} aria-label="남은 횟수 1 줄이기">−</button>
+                        <input type="number" min={0} max={MAX_ADMIN_USES} step={1} value={editValue} onChange={(e) => setEdits((prev) => ({ ...prev, [item.id]: e.target.value }))} style={styles.usesInput} aria-label="남은 횟수" />
+                        <button type="button" disabled={busy} onClick={() => applyUses(item, item.remaining_uses + 1)} style={styles.smallButton} aria-label="남은 횟수 1 늘리기">+</button>
+                        <button type="button" disabled={busy || !editValid || Number(editValue) === item.remaining_uses} onClick={() => applyUses(item, Number(editValue))} style={styles.smallButton}>적용</button>
                       </div>
                       <button type="button" disabled={busy} onClick={() => { if (window.confirm(`${serviceName(item.service)} 초대장(${item.masked_link})을 삭제할까요? 되돌릴 수 없어요.`)) { void callAdmin({ action: "delete", id: item.id }); } }} style={styles.deleteButton}>삭제</button>
                     </div>

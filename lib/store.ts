@@ -1,6 +1,12 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createHash, randomBytes } from "crypto";
-import { DEFAULT_USES, DRAW_LIMITS, type ServiceId } from "./services";
+import {
+  DEFAULT_USES,
+  DRAW_LIMITS,
+  REPORTS_TO_DISCARD,
+  type AttemptWindow,
+  type ServiceId,
+} from "./services";
 
 export interface InviteRow {
   id: string;
@@ -29,9 +35,14 @@ export interface RecentDraw {
   invite_id?: string | null;
   /** 뽑기 토큰의 해시 (원본 토큰은 뽑은 브라우저에만 저장) */
   token_hash?: string | null;
+  /** '등록이 안 돼요' 신고 시각 */
+  reported_at?: string | null;
 }
 
 export class RateLimitError extends Error {}
+export class DuplicateInviteError extends Error {}
+/** 본인이 뽑은 초대장임을 확인할 수 없는 다시 뽑기 요청 */
+export class InvalidDrawError extends Error {}
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -53,6 +64,7 @@ function db(): SupabaseClient {
 const globalStore = globalThis as unknown as {
   __inviteDemo?: InviteRow[];
   __inviteDemoDraws?: RecentDraw[];
+  __inviteAttempts?: AttemptEvent[];
 };
 function memory(): InviteRow[] {
   if (!globalStore.__inviteDemo) globalStore.__inviteDemo = [];
@@ -92,6 +104,129 @@ function kstTodayStartIso(): string {
 }
 function isMissingTokenColumn(error: { message?: string } | null): boolean {
   return !!error?.message?.includes("token_hash");
+}
+/** schema.sql을 다시 실행하기 전이라 신고 컬럼이 없는 경우 */
+function isMissingReportColumn(error: { message?: string } | null): boolean {
+  return !!error?.message?.includes("reported_at");
+}
+
+// ---- 시도 횟수 제한 (등록, 관리자 로그인) ----
+
+type AttemptBucket = "register" | "admin-login";
+interface AttemptEvent {
+  id: string;
+  bucket: AttemptBucket;
+  key_hash: string;
+  created_at: string;
+}
+
+function memoryAttempts(): AttemptEvent[] {
+  if (!globalStore.__inviteAttempts) globalStore.__inviteAttempts = [];
+  return globalStore.__inviteAttempts;
+}
+function isMissingAttemptTable(error: { message?: string } | null): boolean {
+  return !!error?.message?.includes("rate_events");
+}
+function exceeds(times: string[], windows: readonly AttemptWindow[]): boolean {
+  const now = Date.now();
+  return windows.some(
+    (w) => times.filter((t) => now - Date.parse(t) < w.ms).length > w.max,
+  );
+}
+
+/**
+ * 시도를 먼저 기록한 뒤 세어, 동시에 여러 번 요청해도 제한을 넘지 못하게 합니다.
+ * 제한을 넘으면 null, 아니면 이 시도를 횟수에서 빼는 함수를 돌려줍니다.
+ * rate_events 테이블이 아직 없으면 서버 메모리로 셉니다(서버 인스턴스별로 따로 집계).
+ */
+export async function reserveAttempt(
+  bucket: AttemptBucket,
+  ipHash: string | null,
+  windows: readonly AttemptWindow[],
+): Promise<(() => Promise<void>) | null> {
+  const key_hash = ipHash ?? "unknown";
+  const oldest = new Date(
+    Date.now() - Math.max(...windows.map((w) => w.ms)),
+  ).toISOString();
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+  if (!isDemoMode) {
+    const { data: inserted, error } = await db()
+      .from("rate_events")
+      .insert({ bucket, key_hash })
+      .select("id")
+      .single();
+    if (error && !isMissingAttemptTable(error)) throw error;
+    if (inserted) {
+      const release = async () => {
+        const { error: deleteError } = await db()
+          .from("rate_events")
+          .delete()
+          .eq("id", inserted.id);
+        if (deleteError) console.error(deleteError);
+      };
+      const { data, error: readError } = await db()
+        .from("rate_events")
+        .select("created_at")
+        .eq("bucket", bucket)
+        .eq("key_hash", key_hash)
+        .gte("created_at", oldest);
+      if (readError) throw readError;
+      if (exceeds((data ?? []).map((r) => r.created_at as string), windows)) {
+        await release();
+        return null;
+      }
+      // 하루 지난 기록은 더 쓰지 않으므로 정리합니다.
+      const { error: cleanupError } = await db()
+        .from("rate_events")
+        .delete()
+        .lt("created_at", dayAgo);
+      if (cleanupError) console.error(cleanupError);
+      return release;
+    }
+    console.warn("rate_events 테이블이 없어요. supabase/schema.sql을 다시 실행해 주세요.");
+  }
+
+  const events = memoryAttempts().filter((e) => e.created_at >= dayAgo);
+  globalStore.__inviteAttempts = events;
+  const event: AttemptEvent = {
+    id: crypto.randomUUID(),
+    bucket,
+    key_hash,
+    created_at: new Date().toISOString(),
+  };
+  events.push(event);
+  const release = async () => {
+    globalStore.__inviteAttempts = memoryAttempts().filter(
+      (e) => e.id !== event.id,
+    );
+  };
+  const times = events
+    .filter((e) => e.bucket === bucket && e.key_hash === key_hash)
+    .map((e) => e.created_at);
+  if (exceeds(times, windows)) {
+    await release();
+    return null;
+  }
+  return release;
+}
+
+/** 로그인에 성공하면 그 IP의 실패 기록을 지웁니다. */
+export async function clearAttempts(
+  bucket: AttemptBucket,
+  ipHash: string | null,
+): Promise<void> {
+  const key_hash = ipHash ?? "unknown";
+  globalStore.__inviteAttempts = memoryAttempts().filter(
+    (e) => e.bucket !== bucket || e.key_hash !== key_hash,
+  );
+  if (isDemoMode) return;
+  const { error } = await db()
+    .from("rate_events")
+    .delete()
+    .eq("bucket", bucket)
+    .eq("key_hash", key_hash);
+  if (error && !isMissingAttemptTable(error)) console.error(error);
 }
 
 async function checkIpLimit(ipHash: string | null, kind: "draw" | "redraw") {
@@ -208,7 +343,7 @@ export async function registerInvite(input: {
   if (isDemoMode) {
     const rows = memory();
     if (rows.some((r) => r.link === link)) {
-      throw new Error("이미 등록된 초대장이에요.");
+      throw new DuplicateInviteError("이미 등록된 초대장이에요.");
     }
     const isNewSerial = !input.serial;
     const serial = input.serial ?? generateSerial();
@@ -234,7 +369,9 @@ export async function registerInvite(input: {
     .eq("link", link)
     .limit(1);
   if (dupError) throw dupError;
-  if (dup && dup.length > 0) throw new Error("이미 등록된 초대장이에요.");
+  if (dup && dup.length > 0) {
+    throw new DuplicateInviteError("이미 등록된 초대장이에요.");
+  }
 
   const isNewSerial = !input.serial;
   const serial = input.serial ?? generateSerial();
@@ -251,15 +388,27 @@ export async function registerInvite(input: {
   return { serial, isNewSerial, totalUses };
 }
 
+export interface DrawResult {
+  link: string;
+  remainingUses: number;
+  drawToken: string;
+}
+
 /**
  * 가장 오래된 초대장을 뽑아 남은 횟수를 1 차감하고 링크(뮤즈는 코드)를 반환합니다.
  * 횟수가 0이 되면 소멸(status=drawn)합니다. 재고가 없으면 null.
  */
 export async function drawInvite(
   service: ServiceId,
-  opts: { ipHash?: string | null; kind?: "draw" | "redraw" } = {},
-): Promise<{ link: string; remainingUses: number; drawToken: string } | null> {
+  opts: {
+    ipHash?: string | null;
+    kind?: "draw" | "redraw";
+    /** 다시 뽑기에서 또 나오면 안 되는 초대장 id */
+    excludeIds?: string[];
+  } = {},
+): Promise<DrawResult | null> {
   const kind = opts.kind ?? "draw";
+  const excludeIds = opts.excludeIds ?? [];
   await checkIpLimit(opts.ipHash ?? null, kind);
   if (isDemoMode) {
     const target = memory()
@@ -267,7 +416,8 @@ export async function drawInvite(
         (r) =>
           r.service === service &&
           r.status === "available" &&
-          r.remaining_uses > 0,
+          r.remaining_uses > 0 &&
+          !excludeIds.includes(r.id),
       )
       .sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
     if (!target) return null;
@@ -294,12 +444,16 @@ export async function drawInvite(
 
   // 동시에 뽑는 경우를 대비해, 읽은 remaining_uses 그대로일 때만 차감하고 실패하면 재시도
   for (let attempt = 0; attempt < 5; attempt++) {
-    const { data: candidates, error } = await db()
+    let query = db()
       .from("invites")
       .select("id, link, remaining_uses, draw_count")
       .eq("service", service)
       .eq("status", "available")
-      .gt("remaining_uses", 0)
+      .gt("remaining_uses", 0);
+    if (excludeIds.length > 0) {
+      query = query.not("id", "in", `(${excludeIds.join(",")})`);
+    }
+    const { data: candidates, error } = await query
       .order("created_at", { ascending: true })
       .limit(1);
     if (error) throw error;
@@ -398,41 +552,186 @@ export async function getStatusBySerial(
   return (data ?? []) as StatusItem[];
 }
 
-/**
- * 뽑은 초대장이 등록이 안 될 때(링크 마감 등) 그 초대장을 폐기(소진 처리)하고
- * 같은 슬롯에서 다음 초대장을 바로 뽑아 반환합니다. 다음 재고가 없으면 null.
- */
-export async function discardAndDraw(
-  service: ServiceId,
-  link: string,
-  opts: { ipHash?: string | null } = {},
-): Promise<{ link: string; remainingUses: number; drawToken: string } | null> {
-  // 제한에 걸리면 폐기하지 않고 먼저 막습니다.
-  await checkIpLimit(opts.ipHash ?? null, "redraw");
-  const targetLink = link.trim();
-  if (isDemoMode) {
-    const bad = memory().find(
-      (r) => r.service === service && r.link === targetLink,
-    );
-    if (bad && bad.status === "available") {
-      bad.remaining_uses = 0;
-      bad.status = "drawn";
-      bad.drawn_at = new Date().toISOString();
-    }
-    return drawInvite(service, { ipHash: opts.ipHash, kind: "redraw" });
-  }
-
-  const now = new Date().toISOString();
-  const { error } = await db()
-    .from("invites")
-    .update({ remaining_uses: 0, status: "drawn", drawn_at: now })
-    .eq("service", service)
-    .eq("link", targetLink)
-    .eq("status", "available");
-  if (error) throw error;
-  return drawInvite(service, { ipHash: opts.ipHash, kind: "redraw" });
+interface RedrawInput {
+  service: ServiceId;
+  /** 뽑을 때 발급한 토큰 */
+  token: string | null;
+  /** 뽑은 초대장 값. 토큰이 없는 이전 버전 화면의 요청을 확인할 때만 씁니다. */
+  link: string;
+  ipHash: string | null;
 }
 
+/**
+ * 다시 뽑기를 요청한 사람이 최근 24시간 안에 실제로 뽑은 기록을 찾습니다.
+ * 토큰이 있으면 토큰으로만 확인합니다. 토큰이 없으면(이전 버전 화면)
+ * 같은 IP가 그 초대장을 뽑은 기록이 있을 때만 인정합니다.
+ */
+async function findOwnDraw(
+  input: RedrawInput,
+): Promise<{ id: string | null; invite_id: string; row?: RecentDraw } | null> {
+  const { service, token, link, ipHash } = input;
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+  if (isDemoMode) {
+    const row = memoryDraws().find((d) => {
+      if (d.service !== service || d.drawn_at < since) return false;
+      if (token) return d.token_hash === hashToken(token);
+      return (
+        !!ipHash &&
+        d.ip_hash === ipHash &&
+        memory().some((r) => r.id === d.invite_id && r.link === link)
+      );
+    });
+    return row?.invite_id ? { id: null, invite_id: row.invite_id, row } : null;
+  }
+
+  if (token) {
+    const { data, error } = await db()
+      .from("invite_draws")
+      .select("id, invite_id")
+      .eq("service", service)
+      .eq("token_hash", hashToken(token))
+      .gte("drawn_at", since)
+      .limit(1);
+    if (!isMissingTokenColumn(error)) {
+      if (error) throw error;
+      const draw = data?.[0];
+      return draw?.invite_id ? { id: draw.id, invite_id: draw.invite_id } : null;
+    }
+    // token_hash 컬럼이 아직 없으면 아래 IP 기록으로 확인합니다.
+  }
+  if (!ipHash || !link) return null;
+  const { data: invites, error: inviteError } = await db()
+    .from("invites")
+    .select("id")
+    .eq("service", service)
+    .eq("link", link)
+    .limit(1);
+  if (inviteError) throw inviteError;
+  const inviteId = invites?.[0]?.id;
+  if (!inviteId) return null;
+  const { data, error } = await db()
+    .from("invite_draws")
+    .select("id")
+    .eq("invite_id", inviteId)
+    .eq("ip_hash", ipHash)
+    .gte("drawn_at", since)
+    .order("drawn_at", { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  return data?.[0] ? { id: data[0].id, invite_id: inviteId } : null;
+}
+
+const countReporters = (rows: { ip_hash?: string | null }[]) =>
+  new Set(rows.map((r) => r.ip_hash ?? "unknown")).size;
+
+/**
+ * '등록이 안 돼요' 신고를 기록합니다. 서로 다른 IP의 신고가
+ * REPORTS_TO_DISCARD개 모였을 때만 폐기하고 true를 돌려줍니다.
+ */
+async function reportInvite(
+  draw: NonNullable<Awaited<ReturnType<typeof findOwnDraw>>>,
+): Promise<boolean> {
+  const now = new Date().toISOString();
+  if (isDemoMode) {
+    if (draw.row) draw.row.reported_at ??= now;
+    const reporters = countReporters(
+      memoryDraws().filter((d) => d.invite_id === draw.invite_id && d.reported_at),
+    );
+    const invite = memory().find((r) => r.id === draw.invite_id);
+    if (reporters < REPORTS_TO_DISCARD || invite?.status !== "available") {
+      return false;
+    }
+    invite.remaining_uses = 0;
+    invite.status = "drawn";
+    invite.drawn_at = now;
+    return true;
+  }
+
+  const { error: reportError } = await db()
+    .from("invite_draws")
+    .update({ reported_at: now })
+    .eq("id", draw.id!) // DB 모드에서는 항상 있습니다 (null은 데모 모드뿐)
+    .is("reported_at", null);
+  if (isMissingReportColumn(reportError)) {
+    console.warn("reported_at 컬럼이 없어요. supabase/schema.sql을 다시 실행해 주세요.");
+    return false;
+  }
+  if (reportError) throw reportError;
+
+  const { data: reports, error: countError } = await db()
+    .from("invite_draws")
+    .select("ip_hash")
+    .eq("invite_id", draw.invite_id)
+    .not("reported_at", "is", null);
+  if (countError) throw countError;
+  if (countReporters(reports ?? []) < REPORTS_TO_DISCARD) return false;
+
+  const { data: discarded, error } = await db()
+    .from("invites")
+    .update({ remaining_uses: 0, status: "drawn", drawn_at: now })
+    .eq("id", draw.invite_id)
+    .eq("status", "available")
+    .select("id");
+  if (error) throw error;
+  return !!discarded && discarded.length > 0;
+}
+
+/** 같은 IP가 최근 24시간 안에 신고한 초대장. 다시 뽑기에서 또 나오지 않게 합니다. */
+async function recentlyReportedIds(
+  service: ServiceId,
+  ipHash: string | null,
+): Promise<string[]> {
+  if (!ipHash) return [];
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  let rows: { invite_id?: string | null }[];
+  if (isDemoMode) {
+    rows = memoryDraws().filter(
+      (d) =>
+        d.service === service &&
+        d.ip_hash === ipHash &&
+        d.reported_at &&
+        d.drawn_at >= since,
+    );
+  } else {
+    const { data, error } = await db()
+      .from("invite_draws")
+      .select("invite_id")
+      .eq("service", service)
+      .eq("ip_hash", ipHash)
+      .gte("drawn_at", since)
+      .not("reported_at", "is", null);
+    if (isMissingReportColumn(error)) return [];
+    if (error) throw error;
+    rows = data ?? [];
+  }
+  return rows.map((r) => r.invite_id).filter((id): id is string => !!id);
+}
+
+/**
+ * 뽑은 초대장이 등록되지 않을 때 신고로 기록하고, 같은 슬롯의 다른 초대장을 뽑습니다.
+ * 신고 한 번으로는 남은 횟수가 줄지 않습니다. 다른 재고가 없으면 result가 null입니다.
+ */
+export async function reportAndRedraw(
+  input: RedrawInput,
+): Promise<{ result: DrawResult | null; discarded: boolean }> {
+  const draw = await findOwnDraw(input);
+  if (!draw) {
+    throw new InvalidDrawError(
+      "최근에 뽑은 초대장인지 확인할 수 없어 다시 뽑지 못했어요.",
+    );
+  }
+  // 제한에 걸리면 신고도 기록하지 않습니다.
+  await checkIpLimit(input.ipHash, "redraw");
+  const discarded = await reportInvite(draw);
+  const reportedIds = await recentlyReportedIds(input.service, input.ipHash);
+  const result = await drawInvite(input.service, {
+    ipHash: input.ipHash,
+    kind: "redraw",
+    excludeIds: [...new Set([draw.invite_id, ...reportedIds])],
+  });
+  return { result, discarded };
+}
 
 export interface DrawnInvite {
   service: ServiceId;
@@ -576,6 +875,11 @@ export async function setRemainingUses(
   if (isDemoMode) {
     const row = memory().find((r) => r.id === id);
     if (!row) return false;
+    if (row.status === "drawn" && remaining > 0) {
+      for (const d of memoryDraws()) {
+        if (d.invite_id === id) d.reported_at = null;
+      }
+    }
     row.remaining_uses = remaining;
     row.total_uses = Math.max(row.total_uses, remaining);
     row.status = remaining > 0 ? "available" : "drawn";
@@ -584,11 +888,19 @@ export async function setRemainingUses(
   }
   const { data: current, error: readError } = await db()
     .from("invites")
-    .select("total_uses")
+    .select("total_uses, status")
     .eq("id", id)
     .limit(1);
   if (readError) throw readError;
   if (!current || current.length === 0) return false;
+  // 소멸한 초대장을 되살리면 이전 신고를 지웁니다. 남겨 두면 신고 한 번에 다시 폐기됩니다.
+  if (current[0].status === "drawn" && remaining > 0) {
+    const { error: resetError } = await db()
+      .from("invite_draws")
+      .update({ reported_at: null })
+      .eq("invite_id", id);
+    if (resetError && !isMissingReportColumn(resetError)) throw resetError;
+  }
   const { data, error } = await db()
     .from("invites")
     .update({

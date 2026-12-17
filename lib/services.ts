@@ -75,187 +75,8 @@ export const DEFAULT_USES: Record<ServiceId, number> = {
   vooy: 1, // 확인 가능한 기본값 없음
 };
 
-/** 뮤즈 6자리 초대 코드인지 확인합니다. */
-export function isMuseInviteCode(raw: string): boolean {
-  return /^[A-Za-z0-9]{6}$/.test(raw.trim());
-}
-
-export interface ExtractedInvite {
-  /** 자동 분류 결과. 못 알아보면 null(종류를 직접 골라야 함). */
-  service: ServiceId | null;
-  /** 실제로 저장할 값. 뮤즈는 6자리 코드, 나머지는 추출한 링크/코드. */
-  link: string;
-}
-
-/** 문장 끝 구두점이 URL에 붙어 들어온 경우 떼어 냅니다. */
-function trimUrlCandidate(candidate: string): string {
-  return candidate.replace(/[.,!?;:]+$/u, "").replace(/\u3002$/u, "");
-}
-
-/** 텍스트 안에서 URL 후보를 등장 순서대로 찾습니다. 스킴 없는 알려진 도메인도 포함합니다. */
-function findUrlCandidates(text: string): string[] {
-  const found: { index: number; url: string }[] = [];
-  const patterns = [
-    /(?:https?:\/\/|www\.)[^\s<>"'`()\[\]{}]+/gi,
-    /\b(?:[a-z0-9-]+\.)*(?:muse\.ai|bird\.naver\.com|keyringapp\.ai|shopport\.ai|pickle\.com|vooy\.com)(?:\/[^\s<>"'`()\[\]{}]*)?/gi,
-  ];
-  for (const pattern of patterns) {
-    for (const m of text.matchAll(pattern)) {
-      found.push({ index: m.index ?? 0, url: trimUrlCandidate(m[0]) });
-    }
-  }
-  found.sort((a, b) => a.index - b.index);
-  const seen = new Set<string>();
-  return found
-    .map((f) => f.url)
-    .filter((u) => {
-      const key = u.toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-}
-
-function hostService(hostname: string): ServiceId | null {
-  const host = hostname.replace(/^www\./, "").toLowerCase();
-  if (host === "muse.ai" || host.endsWith(".muse.ai")) return "muse";
-  if (host === "bird.naver.com" || host.endsWith(".bird.naver.com")) return "bird";
-  if (
-    host === "keyringapp.ai" ||
-    host.endsWith(".keyringapp.ai") ||
-    host === "shopport.ai" ||
-    host.endsWith(".shopport.ai")
-  )
-    return "keyring";
-  if (host === "pickle.com" || host.endsWith(".pickle.com")) return "pickle";
-  if (host === "vooy.com" || host.endsWith(".vooy.com")) return "vooy";
-  return null;
-}
-
-function parseUrl(candidate: string): URL | null {
-  try {
-    return new URL(/^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`);
-  } catch {
-    return null;
-  }
-}
-
-/** muse.ai 주소의 파라미터/경로에서 6자리 코드를 꺼냅니다. */
-function museCodeFromUrl(url: URL): string | null {
-  for (const key of ["code", "invite", "ref", "invite_code"]) {
-    const v = url.searchParams.get(key);
-    if (v && isMuseInviteCode(v)) return v.toUpperCase();
-  }
-  const seg = url.pathname
-    .split("/")
-    .filter(Boolean)
-    .find((x) => x.toLowerCase() !== "join" && isMuseInviteCode(x));
-  return seg ? seg.toUpperCase() : null;
-}
-
-/**
- * URL을 걷어낸 본문에서 뮤즈 6자리 코드를 찾습니다.
- * - "코드: 8XUG2W"처럼 라벨이 붙은 경우 그대로 인정
- * - 라벨이 없으면 숫자가 섞였거나 전부 대문자인 토큰만 인정해
- *   일반 영어 단어(예: tokens)를 코드로 오인하지 않습니다.
- */
-function museCodeFromText(text: string): string | null {
-  const labeled = text.match(
-    /(?:초대\s*코드|코드|invite\s*code|code)\s*[:：]?\s*([A-Za-z0-9]{6})(?![A-Za-z0-9])/i,
-  );
-  if (labeled) return labeled[1].toUpperCase();
-
-  let rest = text;
-  for (const url of findUrlCandidates(text)) rest = rest.split(url).join(" ");
-  for (const m of rest.matchAll(/(?<![A-Za-z0-9])[A-Za-z0-9]{6}(?![A-Za-z0-9])/g)) {
-    const token = m[0];
-    if (/\d/.test(token) || /^[A-Z]{6}$/.test(token)) return token.toUpperCase();
-  }
-  return null;
-}
-
-/**
- * 입력에서 초대 링크/코드를 추출합니다.
- * 링크나 코드만 넣은 경우뿐 아니라, 초대 문구 전체를 붙여넣어도
- * 그 안에서 URL·코드 패턴(BIRD-, VY-, 뮤즈 6자리 코드)을 찾아냅니다.
- * 예: "…코드: 8XUG2W https://muse.ai/join" → 뮤즈 코드 8XUG2W
- */
-export function extractInvite(raw: string): ExtractedInvite | null {
-  const text = raw.trim();
-  if (!text) return null;
-
-  // 코드만 입력한 경우
-  if (isMuseInviteCode(text)) return { service: "muse", link: text.toUpperCase() };
-
-  // BIRD-/VY- 코드 패턴은 문구 안에 있어도 먼저 잡습니다.
-  const birdCode = text.match(/\bBIRD[-_][A-Za-z0-9][A-Za-z0-9_-]*/i);
-  if (birdCode) return { service: "bird", link: birdCode[0] };
-  const vooyCode = text.match(/\bVY[-_][A-Za-z0-9][A-Za-z0-9_-]*/i);
-  if (vooyCode) return { service: "vooy", link: vooyCode[0] };
-
-  let museJoinUrl: string | null = null;
-  let unknownUrl: string | null = null;
-  for (const candidate of findUrlCandidates(text)) {
-    const url = parseUrl(candidate);
-    if (!url || !url.hostname.includes(".")) continue;
-    const service = hostService(url.hostname);
-    if (service === "muse") {
-      const code = museCodeFromUrl(url);
-      if (code) return { service: "muse", link: code };
-      museJoinUrl ??= url.toString();
-    } else if (service) {
-      return { service, link: url.toString() };
-    } else {
-      unknownUrl ??= url.toString();
-    }
-  }
-
-  // 공통 가입 주소와 코드가 문구 안에 따로 있는 경우(뮤즈 초대 문구 형태)
-  const code = museCodeFromText(text);
-  if (code) return { service: "muse", link: code };
-
-  if (museJoinUrl) return { service: "muse", link: museJoinUrl };
-  if (unknownUrl) return { service: null, link: unknownUrl };
-  return null;
-}
-
-/**
- * 입력에서 뮤즈 코드를 꺼냅니다.
- * 6자리 코드만 입력한 경우, muse.ai 주소에 코드가 붙은 경우,
- * 초대 문구 전체 안에 코드가 들어 있는 경우 모두 찾습니다. 없으면 null.
- */
-export function extractMuseCode(raw: string): string | null {
-  const extracted = extractInvite(raw);
-  return extracted?.service === "muse" && isMuseInviteCode(extracted.link)
-    ? extracted.link
-    : null;
-}
-
-/** muse.ai/join 공통 주소만 있고 코드는 없는 경우(누구 코드인지 알 수 없음)인지 확인합니다. */
-export function isMuseJoinLinkOnly(raw: string): boolean {
-  const extracted = extractInvite(raw);
-  return extracted?.service === "muse" && !isMuseInviteCode(extracted.link);
-}
-
 export function serviceName(id: string): string {
   return SERVICES.find((s) => s.id === id)?.name ?? id;
-}
-
-/** 초대 링크(또는 코드, 초대 문구 전체)를 보고 어떤 서비스인지 자동 분류합니다. 못 알아보면 null. */
-export function classifyInvite(raw: string): ServiceId | null {
-  const extracted = extractInvite(raw);
-  if (extracted?.service) return extracted.service;
-  const lower = raw.toLowerCase();
-  if (lower.includes("keyring")) return "keyring";
-  if (lower.includes("vooy")) return "vooy";
-  if (lower.includes("pickle")) return "pickle";
-  return null;
-}
-
-export function isValidInviteLink(raw: string): boolean {
-  const text = raw.trim();
-  if (text.length < 4 || text.length > 5000) return false;
-  return extractInvite(text) !== null;
 }
 
 export function normalizeSerial(raw: string): string {
@@ -279,3 +100,25 @@ export const DRAW_LIMITS = {
   /** 서버: 같은 IP 하루 뽑기 횟수 */
   perIpPerDay: 20,
 } as const;
+
+/** 서로 다른 IP에서 이 수만큼 '등록 안 됨' 신고가 쌓이면 초대장을 폐기합니다. */
+export const REPORTS_TO_DISCARD = 3;
+
+export interface AttemptWindow {
+  ms: number;
+  max: number;
+}
+
+/** 서버: 같은 IP의 등록 횟수 제한 (실제로 등록된 것만 셉니다) */
+export const REGISTER_LIMITS: readonly AttemptWindow[] = [
+  { ms: 10 * 60 * 1000, max: 10 },
+  { ms: 24 * 60 * 60 * 1000, max: 30 },
+];
+
+/** 서버: 같은 IP의 관리자 비밀번호 실패 허용 횟수 */
+export const ADMIN_LOGIN_LIMITS: readonly AttemptWindow[] = [
+  { ms: 15 * 60 * 1000, max: 5 },
+];
+
+/** 관리자가 입력할 수 있는 남은 횟수 최댓값 */
+export const MAX_ADMIN_USES = 1000;

@@ -41,6 +41,25 @@ create table if not exists public.invite_draws (
 alter table public.invite_draws add column if not exists ip_hash text;
 alter table public.invite_draws add column if not exists kind text not null default 'draw';
 alter table public.invite_draws add column if not exists token_hash text;
+-- '등록이 안 돼요' 신고 시각. 서로 다른 IP의 신고가 쌓이면 초대장을 폐기합니다.
+alter table public.invite_draws add column if not exists reported_at timestamptz;
+
+-- 등록·관리자 로그인 시도 횟수 (IP는 해시로만 저장, 하루 지나면 앱이 정리)
+create table if not exists public.rate_events (
+  id uuid primary key default gen_random_uuid(),
+  bucket text not null,
+  key_hash text not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists rate_events_bucket_key_created_idx
+  on public.rate_events (bucket, key_hash, created_at desc);
+
+create index if not exists rate_events_created_idx
+  on public.rate_events (created_at);
+
+create index if not exists invite_draws_invite_id_idx
+  on public.invite_draws (invite_id);
 
 create index if not exists invites_service_status_created_idx
   on public.invites (service, status, created_at);
@@ -61,6 +80,8 @@ create index if not exists invite_draws_token_hash_idx
 -- 앱 서버가 service_role 키로만 접근하므로, 초대 링크가 외부에 노출되지 않습니다.
 alter table public.invites enable row level security;
 alter table public.invite_draws enable row level security;
+alter table public.rate_events enable row level security;
 
+grant select, insert, update, delete on public.rate_events to service_role;
 grant select, insert, update, delete on public.invites to service_role;
 grant select, insert, update, delete on public.invite_draws to service_role;
