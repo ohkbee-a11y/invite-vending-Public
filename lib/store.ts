@@ -1,9 +1,12 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createHash, randomBytes } from "crypto";
 import {
+  DEFAULT_ADMIN_SETTINGS,
   DEFAULT_USES,
   DRAW_LIMITS,
   REPORTS_TO_DISCARD,
+  SERVICES,
+  type AdminSettings,
   type AttemptWindow,
   type ServiceId,
 } from "./services";
@@ -65,6 +68,7 @@ const globalStore = globalThis as unknown as {
   __inviteDemo?: InviteRow[];
   __inviteDemoDraws?: RecentDraw[];
   __inviteAttempts?: AttemptEvent[];
+  __inviteSettings?: AdminSettings;
 };
 function memory(): InviteRow[] {
   if (!globalStore.__inviteDemo) globalStore.__inviteDemo = [];
@@ -834,47 +838,136 @@ export async function listAllInvites(): Promise<AdminInviteItem[]> {
       .sort((a, b) => a.created_at.localeCompare(b.created_at))
       .map((r) => ({ ...r }));
   }
-  const { data, error } = await db()
-    .from("invites")
-    .select(
-      "id, service, link, owner_serial, status, remaining_uses, total_uses, draw_count, created_at, last_drawn_at, drawn_at",
-    )
-    .order("created_at", { ascending: true });
-  if (error) throw error;
-  return (data ?? []) as AdminInviteItem[];
+  // Supabase는 한 번에 최대 1,000건만 돌려주므로 끝까지 이어서 읽습니다.
+  // 행이 중간에 삭제돼도 건너뛰지 않도록 위치가 아니라 마지막 id 다음부터 읽습니다.
+  const rows: AdminInviteItem[] = [];
+  let lastId: string | null = null;
+  for (;;) {
+    let query = db()
+      .from("invites")
+      .select(
+        "id, service, link, owner_serial, status, remaining_uses, total_uses, draw_count, created_at, last_drawn_at, drawn_at",
+      );
+    if (lastId) query = query.gt("id", lastId);
+    const { data, error } = await query
+      .order("id", { ascending: true })
+      .limit(1000);
+    if (error) throw error;
+    const page = (data ?? []) as AdminInviteItem[];
+    if (page.length === 0) break;
+    rows.push(...page);
+    lastId = page[page.length - 1].id;
+  }
+  return rows.sort(
+    (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at),
+  );
 }
 
-/** 관리자용 항목 삭제. 삭제된 항목이 있으면 true. */
-export async function deleteInvite(id: string): Promise<boolean> {
+/**
+ * 관리자용 삭제(한 건·여러 건 공통). 실제로 삭제된 건수를 돌려줍니다.
+ * 일부를 지운 뒤 오류가 나면 거기서 멈추고 그때까지 지운 건수를 돌려줍니다.
+ */
+export async function deleteInvites(ids: string[]): Promise<number> {
   if (isDemoMode) {
-    const rows = memory();
-    const idx = rows.findIndex((r) => r.id === id);
-    if (idx < 0) return false;
-    rows.splice(idx, 1);
-    return true;
+    const targets = new Set(ids);
+    const before = memory().length;
+    globalStore.__inviteDemo = memory().filter((r) => !targets.has(r.id));
+    return before - globalStore.__inviteDemo.length;
   }
+  let deleted = 0;
+  // id가 요청 주소에 들어가므로 주소가 너무 길어지지 않게 나눠 지웁니다.
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await db()
+      .from("invites")
+      .delete()
+      .in("id", ids.slice(i, i + 100))
+      .select("id");
+    if (error) {
+      if (deleted === 0) throw error;
+      console.error(error);
+      break;
+    }
+    deleted += data?.length ?? 0;
+  }
+  return deleted;
+}
+
+/** schema.sql을 다시 실행하기 전이라 app_settings 테이블이 없는 경우 */
+function isMissingSettingsTable(error: { code?: string } | null): boolean {
+  return error?.code === "PGRST205" || error?.code === "42P01";
+}
+export class SettingsTableMissingError extends Error {}
+
+/** 저장된 값에 빠지거나 잘못된 항목이 있으면 기본값으로 채웁니다. */
+function normalizeSettings(value: unknown): AdminSettings {
+  const raw = (value ?? {}) as Partial<AdminSettings>;
+  const settings: AdminSettings = {
+    expiryDays: Number.isInteger(raw.expiryDays)
+      ? raw.expiryDays!
+      : DEFAULT_ADMIN_SETTINGS.expiryDays,
+    minStock: { ...DEFAULT_ADMIN_SETTINGS.minStock },
+  };
+  for (const { id } of SERVICES) {
+    const min = raw.minStock?.[id];
+    if (Number.isInteger(min)) settings.minStock[id] = min!;
+  }
+  return settings;
+}
+
+/** 관리자 설정. 저장된 적이 없거나 테이블이 없으면 기본값입니다. */
+export async function getAdminSettings(): Promise<AdminSettings> {
+  if (isDemoMode) return normalizeSettings(globalStore.__inviteSettings);
   const { data, error } = await db()
-    .from("invites")
-    .delete()
-    .eq("id", id)
-    .select("id");
+    .from("app_settings")
+    .select("value")
+    .eq("key", "admin")
+    .maybeSingle();
+  if (isMissingSettingsTable(error)) {
+    console.warn("app_settings 테이블이 없어요. supabase/schema.sql을 다시 실행해 주세요.");
+    return normalizeSettings(null);
+  }
   if (error) throw error;
-  return !!data && data.length > 0;
+  return normalizeSettings(data?.value);
+}
+
+/** 바꿀 항목만 받아 기존 설정에 합쳐 저장합니다. */
+export async function updateAdminSettings(patch: {
+  expiryDays?: number;
+  minStock?: Partial<Record<ServiceId, number>>;
+}): Promise<void> {
+  const current = await getAdminSettings();
+  const value: AdminSettings = {
+    expiryDays: patch.expiryDays ?? current.expiryDays,
+    minStock: { ...current.minStock, ...patch.minStock },
+  };
+  if (isDemoMode) {
+    globalStore.__inviteSettings = value;
+    return;
+  }
+  const { error } = await db()
+    .from("app_settings")
+    .upsert({ key: "admin", value, updated_at: new Date().toISOString() });
+  if (isMissingSettingsTable(error)) throw new SettingsTableMissingError();
+  if (error) throw error;
 }
 
 /**
  * 관리자용 남은 횟수 조정. 0으로 만들면 소멸(drawn) 처리되고,
  * 1 이상으로 만들면 다시 뽑을 수 있는 상태(available)가 됩니다.
+ * 관리자가 보던 횟수(expected)와 지금 횟수가 다르면 바꾸지 않고 "conflict"를
+ * 돌려줍니다. 그사이 뽑힌 횟수를 되돌려 버리는 일을 막기 위해서입니다.
  */
 export async function setRemainingUses(
   id: string,
   remainingUses: number,
-): Promise<boolean> {
+  expected: number,
+): Promise<"ok" | "missing" | "conflict"> {
   const remaining = Math.max(0, Math.floor(remainingUses));
   const now = new Date().toISOString();
   if (isDemoMode) {
     const row = memory().find((r) => r.id === id);
-    if (!row) return false;
+    if (!row) return "missing";
+    if (row.remaining_uses !== expected) return "conflict";
     if (row.status === "drawn" && remaining > 0) {
       for (const d of memoryDraws()) {
         if (d.invite_id === id) d.reported_at = null;
@@ -884,15 +977,16 @@ export async function setRemainingUses(
     row.total_uses = Math.max(row.total_uses, remaining);
     row.status = remaining > 0 ? "available" : "drawn";
     row.drawn_at = remaining > 0 ? null : now;
-    return true;
+    return "ok";
   }
   const { data: current, error: readError } = await db()
     .from("invites")
-    .select("total_uses, status")
+    .select("total_uses, status, remaining_uses")
     .eq("id", id)
     .limit(1);
   if (readError) throw readError;
-  if (!current || current.length === 0) return false;
+  if (!current || current.length === 0) return "missing";
+  if (current[0].remaining_uses !== expected) return "conflict";
   // 소멸한 초대장을 되살리면 이전 신고를 지웁니다. 남겨 두면 신고 한 번에 다시 폐기됩니다.
   if (current[0].status === "drawn" && remaining > 0) {
     const { error: resetError } = await db()
@@ -910,7 +1004,8 @@ export async function setRemainingUses(
       drawn_at: remaining > 0 ? null : now,
     })
     .eq("id", id)
+    .eq("remaining_uses", expected)
     .select("id");
   if (error) throw error;
-  return !!data && data.length > 0;
+  return data && data.length > 0 ? "ok" : "conflict";
 }

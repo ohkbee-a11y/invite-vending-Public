@@ -5,11 +5,16 @@ export interface ServiceInfo {
   name: string;
   initial: string;
   description: string;
+  /** 초대 베네핏 안내. 없으면 설명 팝업에 표시하지 않습니다. */
+  benefits?: string[];
   // 각 앱을 연상시키는 색상 플레이스홀더 (실제 로고 아님)
   gradient: string;
   // public/icons 아래 앱 아이콘 이미지 경로
   icon: string;
 }
+
+/** 초대 베네핏을 마지막으로 확인한 날짜. 베네핏 내용을 고치면 함께 바꿔 주세요. */
+export const BENEFITS_CHECKED_ON = "2026-12-17";
 
 export const SERVICES: ServiceInfo[] = [
   {
@@ -18,6 +23,11 @@ export const SERVICES: ServiceInfo[] = [
     initial: "M",
     description:
       "메타의 개인 AI 에이전트. 메일·일정·쇼핑·예약을 대신 처리해요.",
+    benefits: [
+      "가입 후 48시간 이내에 설정에서 코드를 직접 입력하면 양쪽 모두 Muse 토큰 10억 개를 받아요.",
+      "토큰은 주간 한도와 별도로 적립돼요.",
+      "링크만 열면 적용되지 않아요.",
+    ],
     gradient: "linear-gradient(135deg,#7c5cff,#00c2ff)",
     icon: "/icons/muse.webp",
   },
@@ -27,6 +37,10 @@ export const SERVICES: ServiceInfo[] = [
     initial: "B",
     description:
       "네이버 AI 에이전트. 네이버 쇼핑·예약·지도·캘린더를 연결해요.",
+    benefits: [
+      "1회용 초대 링크로 가입을 완료하면 초대한 사람(조건에 따라 양쪽 모두)이 사용량 초기화 티켓 1장을 받아요.",
+      "대기 없이 즉시 시작할 수 있어요.",
+    ],
     gradient: "linear-gradient(135deg,#03c75a,#7ee2a8)",
     icon: "/icons/bird.png",
   },
@@ -36,6 +50,10 @@ export const SERVICES: ServiceInfo[] = [
     initial: "K",
     description:
       "올웨이즈 레브잇의 쇼핑 특화 AI. 가격 추적해 구매 적기와 할인·적립을 챙겨줘요.",
+    benefits: [
+      "초대 링크로 가입하면 양쪽 모두 젤리(사용량 초기화) 혜택을 받아요.",
+      "프로모션 시기에 따라 신규 가입자는 5,000원 상품권(배민·올리브영 등)도 받을 수 있어요. 내용은 수시로 바뀌어요.",
+    ],
     gradient: "linear-gradient(135deg,#ff7a45,#ffb347)",
     icon: "/icons/keyring.jpg",
   },
@@ -45,6 +63,7 @@ export const SERVICES: ServiceInfo[] = [
     initial: "P",
     description:
       "전화 대행이 강점인 AI 비서. 식당 예약 확인 전화를 대신 걸어줘요.",
+    benefits: ["초대한 사람과 가입자 모두 전체 초기화 티켓을 받아요."],
     gradient: "linear-gradient(135deg,#00b341,#a6e22e)",
     icon: "/icons/pickle.jpg",
   },
@@ -122,3 +141,21 @@ export const ADMIN_LOGIN_LIMITS: readonly AttemptWindow[] = [
 
 /** 관리자가 입력할 수 있는 남은 횟수 최댓값 */
 export const MAX_ADMIN_USES = 1000;
+
+/** 관리자 화면에서 바꾸는 운영 설정 (DB의 app_settings 테이블에 저장) */
+export interface AdminSettings {
+  /** 등록 후 이 일수가 지나면 만료 후보로 표시 (자동 삭제는 하지 않음) */
+  expiryDays: number;
+  /** 서비스별 최소 유지 재고(남은 뽑기 횟수 합계). 0이면 경고를 끕니다. */
+  minStock: Record<ServiceId, number>;
+}
+
+/** 관리자가 설정을 저장하기 전에 쓰는 기본값 */
+export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
+  expiryDays: 7,
+  minStock: { muse: 1, bird: 1, keyring: 1, pickle: 1, vooy: 1 },
+};
+export const MAX_EXPIRY_DAYS = 365;
+export const MAX_MIN_STOCK = 10000;
+/** 한 번에 일괄 삭제할 수 있는 최대 건수 */
+export const MAX_BULK_DELETE = 1000;

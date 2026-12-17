@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  BENEFITS_CHECKED_ON,
   DRAW_LIMITS,
   MUSE_JOIN_URL,
   SERVICES,
@@ -935,13 +936,24 @@ export default function Home() {
 
       {infoService && (
         <div style={styles.overlay} onClick={() => setOpenInfo(null)}>
-          <div style={styles.sheet} onClick={(e) => e.stopPropagation()}>
-            <div style={{ ...styles.thumb, background: infoService.id === "muse" ? "#ffffff" : infoService.gradient, height: 90 }}>
+          <div style={{ ...styles.sheet, maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ ...styles.thumb, ...styles.infoThumb, background: infoService.id === "muse" ? "#ffffff" : infoService.gradient }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={infoService.icon} alt={`${infoService.name} 앱 아이콘`} style={styles.thumbIcon} />
+              <img src={infoService.icon} alt={`${infoService.name} 앱 아이콘`} style={{ ...styles.thumbIcon, position: "absolute", inset: 0 }} />
             </div>
             <h2 style={{ ...styles.cardName, marginTop: 14 }}>{infoService.name}</h2>
             <p style={styles.muted}>{infoService.description}</p>
+            {infoService.benefits && (
+              <div style={styles.benefitBox}>
+                <h3 style={styles.benefitTitle}>초대 베네핏</h3>
+                <ul style={styles.benefitList}>
+                  {infoService.benefits.map((benefit) => (
+                    <li key={benefit}>{benefit}</li>
+                  ))}
+                </ul>
+                <p style={styles.benefitDate}>{BENEFITS_CHECKED_ON} 확인 기준</p>
+              </div>
+            )}
             <button style={styles.primaryButton} onClick={() => setOpenInfo(null)}>
               닫기
             </button>
@@ -1035,6 +1047,18 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 12,
     display: "block",
   },
+  /** 설명 팝업용 큰 썸네일. 낮은 화면에서는 글과 버튼이 보이도록 높이를 제한합니다. */
+  infoThumb: { width: "100%", aspectRatio: "4 / 3", maxHeight: "42vh" },
+  benefitBox: {
+    margin: "4px 0 10px",
+    padding: 14,
+    borderRadius: 12,
+    background: "#10131c",
+    border: "1px solid #333d5c",
+  },
+  benefitTitle: { color: "#ffd166", fontSize: 15, fontWeight: 800, marginBottom: 6 },
+  benefitList: { paddingLeft: 18, fontSize: 15, lineHeight: 1.6 },
+  benefitDate: { marginTop: 8, color: "#93a5d8", fontSize: 13 },
   thumbInitial: {
     fontSize: 40,
     fontWeight: 900,

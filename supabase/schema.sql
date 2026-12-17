@@ -52,6 +52,13 @@ create table if not exists public.rate_events (
   created_at timestamptz not null default now()
 );
 
+-- 관리자 화면 설정 (만료 기준 일수, 서비스별 최소 유지 재고). 'admin' 한 행만 씁니다.
+create table if not exists public.app_settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
 create index if not exists rate_events_bucket_key_created_idx
   on public.rate_events (bucket, key_hash, created_at desc);
 
@@ -81,7 +88,9 @@ create index if not exists invite_draws_token_hash_idx
 alter table public.invites enable row level security;
 alter table public.invite_draws enable row level security;
 alter table public.rate_events enable row level security;
+alter table public.app_settings enable row level security;
 
+grant select, insert, update, delete on public.app_settings to service_role;
 grant select, insert, update, delete on public.rate_events to service_role;
 grant select, insert, update, delete on public.invites to service_role;
 grant select, insert, update, delete on public.invite_draws to service_role;

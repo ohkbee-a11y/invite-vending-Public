@@ -1,0 +1,194 @@
+.page { max-width: 1100px; margin: 0 auto; padding: 20px 12px 48px; line-height: 1.45; }
+.title { font-size: 22px; font-weight: 800; line-height: 1.25; }
+.muted { color: #b9c0d4; font-size: 14px; }
+.error, .notice, .lowBanner {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.error { background: #3a2226; color: #ffb0b0; }
+.notice { background: #173526; color: #9aebbb; }
+.lowBanner { background: #3a2226; border: 1px solid #7a2e35; color: #ffd5d5; }
+
+/* ===== 버튼·입력 ===== */
+.page button:disabled { opacity: 0.45; cursor: not-allowed; }
+.page input[type="checkbox"] { width: 18px; height: 18px; accent-color: #4c7dff; cursor: pointer; }
+.button, .smallButton, .stepButton, .dangerButton, .deleteButton, .select {
+  min-height: 38px;
+  padding: 6px 12px;
+  border: 1px solid #2b3350;
+  border-radius: 10px;
+  background: #232a40;
+  color: #f2f4fa;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.select { font-family: inherit; }
+.smallButton { background: #3565e0; border-color: #3565e0; }
+.stepButton { width: 38px; padding: 0; font-size: 17px; }
+.dangerButton { background: #a5333d; border-color: #a5333d; }
+.deleteButton { background: transparent; border-color: #7a2e35; color: #ff9c9c; }
+.primaryButton {
+  padding: 12px 16px;
+  border: none;
+  border-radius: 10px;
+  background: #3565e0;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+}
+.passwordInput, .numberInput {
+  border: 1px solid #2b3350;
+  border-radius: 10px;
+  background: #10131c;
+  color: #f2f4fa;
+  font-size: 16px;
+}
+.passwordInput { padding: 12px 14px; }
+.numberInput { width: 54px; min-height: 38px; text-align: center; }
+.numberInput[aria-invalid="true"] { border-color: #ff8a8a; }
+
+.login {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 380px;
+  margin-top: 12px;
+  padding: 20px;
+  border: 1px solid #232a40;
+  border-radius: 16px;
+  background: #171c2b;
+}
+
+.header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.headerButtons, .expiryButtons { display: flex; gap: 6px; }
+
+/* ===== 서비스별 요약 ===== */
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #232a40;
+  border-radius: 14px;
+  background: #171c2b;
+}
+.tileLow { border-color: #c2454f; }
+.tileActive { box-shadow: 0 0 0 2px #7ca0ff; }
+.tileButton {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 12px 8px;
+  border: none;
+  border-radius: 14px;
+  background: none;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+}
+.tileHead { display: flex; gap: 7px; align-items: center; font-size: 15px; }
+.icon { width: 24px; height: 24px; border-radius: 7px; object-fit: cover; }
+.tileValue { margin: 4px 0; font-size: 32px; font-weight: 800; line-height: 1.15; }
+.tileValue small { margin-left: 3px; color: #b9c0d4; font-size: 14px; font-weight: 600; }
+.tileMeta { color: #b9c0d4; }
+.tileExpired { color: #ffcf7a; font-weight: 600; }
+.tile .setting { padding: 8px 12px 12px; border-top: 1px solid #232a40; }
+
+.setting { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.settingLabel { display: flex; gap: 6px; align-items: center; color: #d7ddef; font-size: 13px; }
+.fieldError { color: #ff9c9c; font-size: 12px; }
+
+.badge { padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.tileHead .badge { margin-left: auto; }
+.badgeLow { background: #5a2229; color: #ffc2c2; }
+.badgeExpired { background: #40331a; color: #ffcf7a; }
+.badgeDrawn { background: #2a3044; color: #b9c0d4; }
+
+/* ===== 만료 후보 ===== */
+.expiry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: center;
+  margin: 10px 0 22px;
+  padding: 12px 14px;
+  border: 1px solid #54431f;
+  border-radius: 14px;
+  background: #1d1c22;
+}
+.expiryText { flex: 1 1 260px; }
+
+/* ===== 목록 ===== */
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-right: auto; }
+.tab {
+  min-height: 38px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: #b9c0d4;
+  font-size: 14px;
+  font-weight: 600;
+}
+.tabActive { border-color: #7ca0ff; background: #232f55; color: #fff; }
+.empty { padding: 36px 0; color: #b9c0d4; text-align: center; }
+.bulkBar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #1d2336;
+}
+.checkLabel { display: flex; gap: 10px; align-items: center; font-size: 14px; font-weight: 600; cursor: pointer; }
+.list { margin: 6px 0 12px; list-style: none; }
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 8px 12px;
+  align-items: center;
+  margin-bottom: 6px;
+  padding: 10px 12px;
+  border: 1px solid #232a40;
+  border-radius: 12px;
+  background: #171c2b;
+}
+.rowPicked { border-color: #7ca0ff; background: #1b2338; }
+.rowCheck { display: flex; align-self: stretch; align-items: center; cursor: pointer; }
+.rowHead { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; }
+.rowMeta { display: flex; flex-wrap: wrap; gap: 0 12px; color: #a3abc4; font-size: 13px; }
+.mono {
+  color: #d7ddef;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.uses { display: flex; gap: 5px; align-items: center; }
+.usesLabel { color: #b9c0d4; font-size: 13px; }
+
+@media (max-width: 760px) {
+  .row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .rowMain { grid-column: 2 / -1; }
+  .uses { grid-column: 2; }
+  .usesLabel { display: none; }
+}
+@media (max-width: 480px) {
+  .summary { grid-template-columns: 1fr 1fr; }
+  .tileButton { padding: 10px 10px 8px; }
+  .tile .setting { padding: 8px 10px 10px; }
+  .numberInput { width: 48px; }
+}
