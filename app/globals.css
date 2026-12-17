@@ -115,8 +115,78 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7cc4ff; outline-offs
   to { transform: translateY(110vh) rotate(720deg); opacity: 0.4; }
 }
 
+/* ===== 재고 로딩 (스켈레톤) ===== */
+/* 처음 켰을 때 /api/state 응답이 오기 전까지만 보입니다.
+   카드·캐릭터·전구는 그대로 두고, 숫자 자리만 깜빡여서
+   '품절'이 아니라 '불러오는 중'임을 알려줍니다. */
+.sr-only {
+  position: absolute; width: 1px; height: 1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+@keyframes skeleton-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+.skeleton {
+  background: linear-gradient(100deg, #e3e8f4 40%, #f7f9ff 50%, #e3e8f4 60%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.2s linear infinite;
+}
+/* 잔여수량 배지 자리 */
+.badge-loading {
+  display: inline-block;
+  width: 52px; height: 24px;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+/* 캐릭터 썸네일 위로 빛이 지나가는 효과 */
+.thumb-loading::after {
+  content: "";
+  position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,0.45) 50%, transparent 70%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.2s linear infinite;
+  pointer-events: none;
+}
+.thumb-loading img { opacity: 0.55; }
+/* 뽑기 버튼: 로딩 중엔 회색 + 점이 차례로 깜빡임 */
+.draw-button:disabled.button-loading {
+  background: #d5dae6; color: #4b5468;
+  box-shadow: 0 5px 0 #aab2c5, 0 9px 14px rgba(20, 26, 46, 0.28);
+}
+.loading-dots i {
+  font-style: normal;
+  animation: loading-dot 1.2s ease-in-out infinite;
+}
+.loading-dots i:nth-child(2) { animation-delay: 0.2s; }
+.loading-dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes loading-dot {
+  0%, 60%, 100% { opacity: 0.25; }
+  30% { opacity: 1; }
+}
+/* 부제 '지금까지 N장' 자리 */
+.counter-skeleton {
+  display: inline-block;
+  width: 92px; height: 18px;
+  border-radius: 999px;
+  vertical-align: -3px;
+  margin-left: 6px;
+  background: linear-gradient(100deg, #2c3f73 40%, #46599b 50%, #2c3f73 60%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.2s linear infinite;
+}
+/* 최근 뽑힌 초대장 목록 자리 */
+.recent-skeleton-row {
+  height: 20px; border-radius: 6px; margin: 10px 0;
+  background: linear-gradient(100deg, #232a40 40%, #333d5c 50%, #232a40 60%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.2s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bulb-blink, .capsule, .prize-pop { animation: none; }
   .confetti { display: none; }
   .draw-button { transition: none; }
+  .skeleton, .thumb-loading::after, .counter-skeleton,
+  .recent-skeleton-row, .loading-dots i { animation: none; }
 }

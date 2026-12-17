@@ -547,6 +547,9 @@ export default function Home() {
       .reduce((sum, i) => sum + i.remaining_uses, 0) ?? 0;
   const used = statusItems?.filter((i) => i.status === "drawn").length ?? 0;
 
+  // 첫 재고 조회가 끝나기 전. 이때는 품절로 보이지 않게 스켈레톤을 보여줍니다.
+  const loading = state === null && !loadError;
+
   const drawnView = drawn ? getDrawnInviteView(drawn) : null;
   const inviteCopied =
     drawnView !== null && copiedInvite === drawnView.copyValue;
@@ -602,6 +605,7 @@ export default function Home() {
         <h1 style={styles.title}>AI비서 초대장 품앗이 자판기</h1>
         <p style={styles.subtitle}>
           남는 초대장은 넣고, 필요한 건 하루 한 번씩 뽑아가세요.
+          {loading && <span className="counter-skeleton" aria-hidden="true" />}
           {state && state.totalDrawn > 0 && (
             <strong style={styles.counter}> 지금까지 {state.totalDrawn}장!</strong>
           )}
@@ -612,16 +616,28 @@ export default function Home() {
             초기화돼요.
           </p>
         )}
-        {loadError && <p style={styles.error}>{loadError}</p>}
+        {loadError && (
+          <>
+            <p style={styles.error}>{loadError}</p>
+            <button style={styles.chip} onClick={refresh}>
+              다시 불러오기
+            </button>
+          </>
+        )}
       </header>
 
-      <section style={styles.vending}>
+      <section style={styles.vending} aria-busy={loading}>
+        {loading && (
+          <p className="sr-only" role="status">
+            재고를 불러오는 중이에요.
+          </p>
+        )}
         <div style={styles.bulbs} aria-hidden="true">
           {["#ffd166", "#ff5c8a", "#4cc9f0", "#7ee2a8", "#c77dff", "#ffb347", "#ff8fab", "#90e0a8", "#ffd166", "#4cc9f0"].map(
             (c, i) => (
               <span
                 key={i}
-                className={rolling ? "bulb-blink" : undefined}
+                className={rolling || loading ? "bulb-blink" : undefined}
                 style={{
                   ...styles.bulb,
                   background: c,
@@ -636,10 +652,10 @@ export default function Home() {
         {SERVICES.map((s) => {
           const count = state?.counts[s.id] ?? 0;
           const drawnToday = !!drawRecord.slots[s.id];
-          const soldOut = count === 0 && !drawnToday;
+          const soldOut = state !== null && count === 0 && !drawnToday;
           return (
             <article key={s.id} style={styles.card}>
-              <div className="vending-thumb" style={{ ...styles.thumb, background: s.id === "muse" ? "#ffffff" : s.gradient }}>
+              <div className={`vending-thumb${loading ? " thumb-loading" : ""}`} style={{ ...styles.thumb, background: s.id === "muse" ? "#ffffff" : s.gradient }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={s.icon} alt={`${s.name} 앱 아이콘`} style={styles.thumbIcon} />
                 <button
@@ -652,31 +668,47 @@ export default function Home() {
               </div>
               <div style={styles.nameRow}>
                 <h2 style={styles.cardName}>{s.name}</h2>
-                <span style={styles.badge}>
-                  {state === null ? "…" : count > 0 ? `${count}회` : "품절"}
-                </span>
+                {loading ? (
+                  <span className="skeleton badge-loading" aria-hidden="true" />
+                ) : (
+                  <span style={styles.badge}>
+                    {state === null ? "…" : count > 0 ? `${count}회` : "품절"}
+                  </span>
+                )}
               </div>
               <button
-                className="draw-button"
+                className={`draw-button${loading ? " button-loading" : ""}`}
                 style={
-                  soldOut
-                    ? undefined // 품절은 globals.css의 회색 기본 모양
+                  soldOut || loading
+                    ? undefined // 품절·로딩은 globals.css의 회색 기본 모양
                     : ({
                         "--bg": DRAW_COLORS[s.id].bg,
                         "--fg": DRAW_COLORS[s.id].fg,
                         "--edge": DRAW_COLORS[s.id].edge,
                       } as React.CSSProperties)
                 }
-                disabled={soldOut || drawing !== null}
+                disabled={state === null || soldOut || drawing !== null}
+                aria-disabled={state === null || soldOut || drawing !== null}
                 onClick={() => handleDraw(s.id)}
               >
-                {drawing === s.id
-                  ? "뽑는 중…"
-                  : drawnToday
-                    ? "뽑은 초대장 보기"
-                    : soldOut && state !== null
-                      ? "품절"
-                      : "뽑기"}
+                {loading ? (
+                  <>
+                    불러오는 중
+                    <span className="loading-dots" aria-hidden="true">
+                      <i>.</i>
+                      <i>.</i>
+                      <i>.</i>
+                    </span>
+                  </>
+                ) : drawing === s.id ? (
+                  "뽑는 중…"
+                ) : drawnToday ? (
+                  "뽑은 초대장 보기"
+                ) : soldOut ? (
+                  "품절"
+                ) : (
+                  "뽑기"
+                )}
               </button>
             </article>
           );
@@ -856,7 +888,13 @@ export default function Home() {
 
       <section style={styles.panel}>
         <h2 style={styles.sectionTitle}>최근 뽑힌 초대장</h2>
-        {state && state.recent.length > 0 ? (
+        {loading ? (
+          <div aria-hidden="true">
+            <div className="recent-skeleton-row" />
+            <div className="recent-skeleton-row" />
+            <div className="recent-skeleton-row" />
+          </div>
+        ) : state && state.recent.length > 0 ? (
           <ul style={styles.list}>
             {state.recent.map((r, i) => (
               <li key={i} style={styles.listItem}>
