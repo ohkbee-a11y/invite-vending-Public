@@ -27,6 +27,8 @@ export interface InviteRow {
   last_drawn_at: string | null;
   /** 횟수가 다 닳아 소멸한 시각 */
   drawn_at: string | null;
+  /** 관리자 고정: true면 같은 서비스 안에서 먼저 뽑힙니다. */
+  pinned?: boolean;
 }
 
 export interface RecentDraw {
@@ -113,6 +115,11 @@ function isMissingTokenColumn(error: { message?: string } | null): boolean {
 function isMissingReportColumn(error: { message?: string } | null): boolean {
   return !!error?.message?.includes("reported_at");
 }
+/** schema.sql을 다시 실행하기 전이라 고정(pinned) 컬럼이 없는 경우 */
+function isMissingPinnedColumn(error: { message?: string } | null): boolean {
+  return !!error?.message?.includes("pinned");
+}
+export class PinnedColumnMissingError extends Error {}
 
 // ---- 시도 횟수 제한 (등록, 관리자 로그인) ----
 
@@ -363,6 +370,7 @@ export async function registerInvite(input: {
       created_at: new Date().toISOString(),
       last_drawn_at: null,
       drawn_at: null,
+      pinned: false,
     });
     return { serial, isNewSerial, totalUses };
   }
@@ -399,7 +407,8 @@ export interface DrawResult {
 }
 
 /**
- * 가장 오래된 초대장을 뽑아 남은 횟수를 1 차감하고 링크(뮤즈는 코드)를 반환합니다.
+ * 관리자가 고정한 초대장을 먼저, 그다음 오래된 순으로 뽑아 남은 횟수를 1 차감하고
+ * 링크(뮤즈는 코드)를 반환합니다.
  * 횟수가 0이 되면 소멸(status=drawn)합니다. 재고가 없으면 null.
  */
 export async function drawInvite(
@@ -423,7 +432,11 @@ export async function drawInvite(
           r.remaining_uses > 0 &&
           !excludeIds.includes(r.id),
       )
-      .sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+      .sort(
+        (a, b) =>
+          Number(b.pinned ?? false) - Number(a.pinned ?? false) ||
+          a.created_at.localeCompare(b.created_at),
+      )[0];
     if (!target) return null;
     const now = new Date().toISOString();
     target.remaining_uses -= 1;
@@ -448,18 +461,26 @@ export async function drawInvite(
 
   // 동시에 뽑는 경우를 대비해, 읽은 remaining_uses 그대로일 때만 차감하고 실패하면 재시도
   for (let attempt = 0; attempt < 5; attempt++) {
-    let query = db()
-      .from("invites")
-      .select("id, link, remaining_uses, draw_count")
-      .eq("service", service)
-      .eq("status", "available")
-      .gt("remaining_uses", 0);
-    if (excludeIds.length > 0) {
-      query = query.not("id", "in", `(${excludeIds.join(",")})`);
+    const pick = async (withPinned: boolean) => {
+      let query = db()
+        .from("invites")
+        .select("id, link, remaining_uses, draw_count")
+        .eq("service", service)
+        .eq("status", "available")
+        .gt("remaining_uses", 0);
+      if (excludeIds.length > 0) {
+        query = query.not("id", "in", `(${excludeIds.join(",")})`);
+      }
+      // 관리자가 고정한 초대장이 같은 서비스 안에서 먼저 뽑힙니다.
+      if (withPinned) query = query.order("pinned", { ascending: false });
+      return query.order("created_at", { ascending: true }).limit(1);
+    };
+    let { data: candidates, error } = await pick(true);
+    // schema.sql을 다시 실행하기 전(pinned 컬럼 없음)이어도 뽑기는 되게 합니다.
+    if (isMissingPinnedColumn(error)) {
+      console.warn("pinned 컬럼이 없어요. supabase/schema.sql을 다시 실행해 주세요.");
+      ({ data: candidates, error } = await pick(false));
     }
-    const { data: candidates, error } = await query
-      .order("created_at", { ascending: true })
-      .limit(1);
     if (error) throw error;
     const target = candidates?.[0];
     if (!target) return null;
@@ -829,6 +850,8 @@ export interface AdminInviteItem {
   created_at: string;
   last_drawn_at: string | null;
   drawn_at: string | null;
+  /** 관리자 고정 여부. pinned 컬럼이 아직 없으면 false로 읽습니다. */
+  pinned: boolean;
 }
 
 /** 관리자용 전체 재고 목록 (소멸한 항목 포함, 오래된 순). */
@@ -836,24 +859,32 @@ export async function listAllInvites(): Promise<AdminInviteItem[]> {
   if (isDemoMode) {
     return [...memory()]
       .sort((a, b) => a.created_at.localeCompare(b.created_at))
-      .map((r) => ({ ...r }));
+      .map((r) => ({ ...r, pinned: r.pinned ?? false }));
   }
   // Supabase는 한 번에 최대 1,000건만 돌려주므로 끝까지 이어서 읽습니다.
   // 행이 중간에 삭제돼도 건너뛰지 않도록 위치가 아니라 마지막 id 다음부터 읽습니다.
   const rows: AdminInviteItem[] = [];
   let lastId: string | null = null;
+  // schema.sql을 다시 실행하기 전(pinned 컬럼 없음)이면 고정 없이 읽습니다.
+  let withPinned = true;
   for (;;) {
-    let query = db()
-      .from("invites")
-      .select(
-        "id, service, link, owner_serial, status, remaining_uses, total_uses, draw_count, created_at, last_drawn_at, drawn_at",
-      );
+    const columns =
+      "id, service, link, owner_serial, status, remaining_uses, total_uses, draw_count, created_at, last_drawn_at, drawn_at" +
+      (withPinned ? ", pinned" : "");
+    let query = db().from("invites").select(columns);
     if (lastId) query = query.gt("id", lastId);
     const { data, error } = await query
       .order("id", { ascending: true })
       .limit(1000);
+    if (isMissingPinnedColumn(error)) {
+      console.warn("pinned 컬럼이 없어요. supabase/schema.sql을 다시 실행해 주세요.");
+      withPinned = false;
+      continue;
+    }
     if (error) throw error;
-    const page = (data ?? []) as AdminInviteItem[];
+    const page = ((data ?? []) as unknown as Partial<AdminInviteItem>[]).map(
+      (r) => ({ pinned: false, ...r }) as AdminInviteItem,
+    );
     if (page.length === 0) break;
     rows.push(...page);
     lastId = page[page.length - 1].id;
@@ -1008,4 +1039,29 @@ export async function setRemainingUses(
     .select("id");
   if (error) throw error;
   return data && data.length > 0 ? "ok" : "conflict";
+}
+
+/**
+ * 관리자용 '우선예약' 토글. 우선예약된 초대장은 같은 서비스 안에서 먼저 뽑히고,
+ * 우선예약된 게 여러 장이면 그 안에서는 등록순(오래된 순)을 유지합니다.
+ * pinned 컬럼이 아직 없으면 PinnedColumnMissingError를 던집니다.
+ */
+export async function setPinned(
+  id: string,
+  pinned: boolean,
+): Promise<"ok" | "missing"> {
+  if (isDemoMode) {
+    const row = memory().find((r) => r.id === id);
+    if (!row) return "missing";
+    row.pinned = pinned;
+    return "ok";
+  }
+  const { data, error } = await db()
+    .from("invites")
+    .update({ pinned })
+    .eq("id", id)
+    .select("id");
+  if (isMissingPinnedColumn(error)) throw new PinnedColumnMissingError();
+  if (error) throw error;
+  return data && data.length > 0 ? "ok" : "missing";
 }
