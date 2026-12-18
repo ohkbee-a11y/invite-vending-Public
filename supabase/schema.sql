@@ -16,7 +16,9 @@ create table if not exists public.invites (
   draw_count integer not null default 0 check (draw_count >= 0),
   created_at timestamptz not null default now(),
   last_drawn_at timestamptz,
-  drawn_at timestamptz
+  drawn_at timestamptz,
+  -- 관리자 고정: true면 같은 서비스 안에서 먼저 뽑힙니다.
+  pinned boolean not null default false
 );
 
 -- 기존 테이블에 횟수 컬럼 추가 (이미 있으면 건너뜀)
@@ -24,6 +26,8 @@ alter table public.invites add column if not exists remaining_uses integer not n
 alter table public.invites add column if not exists total_uses integer not null default 1;
 alter table public.invites add column if not exists draw_count integer not null default 0;
 alter table public.invites add column if not exists last_drawn_at timestamptz;
+-- 관리자 '맨 위로 고정' (이미 있으면 건너뜀)
+alter table public.invites add column if not exists pinned boolean not null default false;
 
 -- 뽑힌 기록 (최근 뽑힌 초대장·누적 뽑힌 수 표시용, 링크는 저장하지 않음)
 create table if not exists public.invite_draws (
@@ -70,6 +74,9 @@ create index if not exists invite_draws_invite_id_idx
 
 create index if not exists invites_service_status_created_idx
   on public.invites (service, status, created_at);
+
+create index if not exists invites_service_status_pinned_created_idx
+  on public.invites (service, status, pinned desc, created_at);
 
 create index if not exists invites_owner_serial_idx
   on public.invites (owner_serial);
