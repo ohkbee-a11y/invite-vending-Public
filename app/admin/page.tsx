@@ -25,6 +25,8 @@ interface AdminItem {
   created_at: string;
   last_drawn_at: string | null;
   drawn_at: string | null;
+  /** 우선예약: 같은 서비스 안에서 먼저 뽑힙니다. */
+  pinned: boolean;
 }
 
 interface Snapshot {
@@ -236,7 +238,12 @@ export default function AdminPage() {
     { id: "all", label: "전체", items: data.items.filter(inService) },
   ];
   const matched = views.find((v) => v.id === view)!.items;
-  const visible = sort === "oldest" ? matched : [...matched].reverse();
+  const ordered = sort === "oldest" ? matched : [...matched].reverse();
+  // 우선예약한 초대장은 목록에서도 위쪽에 보여줍니다 (안에서는 기존 정렬 유지).
+  const visible = [
+    ...ordered.filter((item) => item.pinned),
+    ...ordered.filter((item) => !item.pinned),
+  ];
   // 필터로 가려진 항목은 선택돼 있어도 삭제 대상에 넣지 않습니다.
   const picked = visible.filter((item) => selected.has(item.id));
   const allPicked = visible.length > 0 && picked.length === visible.length;
@@ -295,6 +302,16 @@ export default function AdminPage() {
       },
       () =>
         `${serviceName(item.service)} 초대장의 남은 횟수를 ${remainingUses}회로 바꿨어요.`,
+    );
+  }
+
+  function togglePinned(item: AdminItem) {
+    void callAdmin(
+      { action: "setPinned", id: item.id, pinned: !item.pinned },
+      () =>
+        item.pinned
+          ? `${serviceName(item.service)} 초대장 우선예약을 해제했어요.`
+          : `${serviceName(item.service)} 초대장을 우선예약했어요. 같은 서비스에서 먼저 뽑혀요.`,
     );
   }
 
@@ -550,6 +567,9 @@ export default function AdminPage() {
                       <div className={s.rowHead}>
                         <strong>{name}</strong>
                         <span className={s.mono}>{item.masked_link}</span>
+                        {item.pinned && (
+                          <span className={`${s.badge} ${s.badgePinned}`}>📌 우선예약</span>
+                        )}
                         {!isLive(item) ? (
                           <span className={`${s.badge} ${s.badgeDrawn}`}>소멸</span>
                         ) : stock.isExpired(item) ? (
@@ -616,6 +636,15 @@ export default function AdminPage() {
                     </form>
                     <button
                       type="button"
+                      className={`${s.pinButton} ${item.pinned ? s.pinButtonActive : ""}`}
+                      disabled={busy}
+                      aria-pressed={item.pinned}
+                      onClick={() => togglePinned(item)}
+                    >
+                      {item.pinned ? "우선예약 해제" : "우선예약"}
+                    </button>
+                    <button
+                      type="button"
                       className={s.deleteButton}
                       disabled={busy}
                       onClick={() => deleteItems([item], `${name} 초대장(${item.masked_link})`)}
@@ -630,7 +659,8 @@ export default function AdminPage() {
         )}
         <p className={s.muted}>
           남은 횟수를 0으로 바꾸면 기록은 남고 더 이상 뽑히지 않아요. 소멸한 초대장은 1
-          이상으로 바꾸면 다시 뽑을 수 있어요.
+          이상으로 바꾸면 다시 뽑을 수 있어요. 우선예약한 초대장은 같은 서비스에서
+          먼저 뽑혀요.
         </p>
       </section>
     </main>

@@ -112,6 +112,19 @@
 .badgeLow { background: #5a2229; color: #ffc2c2; }
 .badgeExpired { background: #40331a; color: #ffcf7a; }
 .badgeDrawn { background: #2a3044; color: #b9c0d4; }
+.badgePinned { background: #233a5e; color: #a8c8ff; }
+.pinButton {
+  min-height: 38px;
+  padding: 6px 12px;
+  border: 1px solid #2b3350;
+  border-radius: 10px;
+  background: #232a40;
+  color: #f2f4fa;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pinButtonActive { border-color: #7ca0ff; background: #232f55; color: #fff; }
 
 /* ===== 만료 후보 ===== */
 .expiry {
@@ -158,7 +171,7 @@
 .list { margin: 6px 0 12px; list-style: none; }
 .row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
   gap: 8px 12px;
   align-items: center;
   margin-bottom: 6px;
@@ -181,7 +194,7 @@
 .usesLabel { color: #b9c0d4; font-size: 13px; }
 
 @media (max-width: 760px) {
-  .row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .row { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .rowMain { grid-column: 2 / -1; }
   .uses { grid-column: 2; }
   .usesLabel { display: none; }
