@@ -5,7 +5,9 @@ import {
   deleteInvites,
   getAdminSettings,
   listAllInvites,
+  PinnedColumnMissingError,
   reserveAttempt,
+  setPinned,
   setRemainingUses,
   SettingsTableMissingError,
   updateAdminSettings,
@@ -177,6 +179,18 @@ export async function POST(req: Request) {
           409,
         );
       }
+    } else if (action === "setPinned") {
+      const id = typeof body.id === "string" ? body.id : "";
+      if (!UUID.test(id) || typeof body.pinned !== "boolean") {
+        return fail("고정할 항목을 다시 선택해 주세요.", 400);
+      }
+      const result = await setPinned(id, body.pinned);
+      if (result === "missing") {
+        return failStale(
+          "이미 삭제됐거나 없는 항목이에요. 목록을 새로 불러왔어요.",
+          404,
+        );
+      }
     } else if (action === "setSettings") {
       const patch = parseSettings(body);
       if (typeof patch === "string") return fail(patch, 400);
@@ -187,6 +201,12 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ...(await snapshot()), deleted });
   } catch (e) {
+    if (e instanceof PinnedColumnMissingError) {
+      return fail(
+        "고정 기능을 저장할 컬럼이 아직 없어요. Supabase SQL Editor에서 supabase/schema.sql을 다시 실행해 주세요.",
+        503,
+      );
+    }
     if (e instanceof SettingsTableMissingError) {
       return fail(
         "설정을 저장할 테이블이 아직 없어요. Supabase SQL Editor에서 supabase/schema.sql을 다시 실행해 주세요.",
