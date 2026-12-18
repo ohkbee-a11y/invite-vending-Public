@@ -1,3 +1,8 @@
+/* 모션 디자인 표준 (2026-12-18): ease-out 기본, linear 금지 */
+:root {
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --spring: cubic-bezier(.34, 1.4, .64, 1);
+}
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
@@ -23,12 +28,21 @@ body::before {
   mask-image: radial-gradient(ellipse 72% 72% at 55% 55%, #000 55%, transparent 100%);
 }
 main { position: relative; z-index: 1; }
-button { font-family: inherit; cursor: pointer; }
+button {
+  font-family: inherit; cursor: pointer;
+  transition: transform 450ms var(--spring);
+}
+button:active:not(:disabled) {
+  transform: scale(0.95);
+  transition: transform 100ms var(--ease-out);
+}
 input { font-family: inherit; }
 a { color: #7cc4ff; }
 
 /* ===== 자판기 ===== */
 .vending-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.slot-card { transition: transform 450ms var(--spring); }
+.slot-card:active { transform: scale(0.98); transition: transform 100ms var(--ease-out); }
 .vending-thumb { height: clamp(92px, 14vh, 130px); }
 @media (min-width: 640px) {
   .vending-grid { grid-template-columns: repeat(3, 1fr); gap: 14px; }
@@ -48,15 +62,29 @@ a { color: #7cc4ff; }
   font-size: 17px;
   font-weight: 900;
   box-shadow: 0 5px 0 var(--edge, #aab2c5), 0 9px 14px rgba(20, 26, 46, 0.28);
-  transition: transform 80ms ease, box-shadow 80ms ease, filter 120ms ease;
+  transition:
+    transform 450ms var(--spring), box-shadow 120ms var(--ease-out),
+    filter 120ms var(--ease-out), width 450ms var(--ease-out),
+    border-radius 450ms var(--ease-out), margin 450ms var(--ease-out);
   touch-action: manipulation;
 }
 .draw-button:hover:not(:disabled) { filter: brightness(1.08); }
 .draw-button:active:not(:disabled) {
-  transform: translateY(5px);
+  transform: scale(0.95) translateY(5px);
+  transition-duration: 100ms;
+  transition-timing-function: var(--ease-out);
   box-shadow: 0 0 0 var(--edge, #aab2c5), 0 2px 4px rgba(20, 26, 46, 0.3);
 }
 .draw-button:disabled { cursor: not-allowed; }
+/* Morph: 뽑는 동안 버튼이 동그란 알약으로 변신했다가 돌아온다 */
+.draw-button.button-morphing {
+  width: 64px;
+  margin-left: auto;
+  margin-right: auto;
+  border-radius: 999px;
+  overflow: hidden;
+  white-space: nowrap;
+}
 button:focus-visible, a:focus-visible { outline: 3px solid #7cc4ff; outline-offset: 3px; }
 
 /* ===== 뽑기 연출 ===== */
@@ -97,10 +125,16 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7cc4ff; outline-offs
   75% { transform: translateX(6px) rotate(9deg); }
 }
 
-.prize-pop { animation: prize-pop 480ms cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+.prize-pop {
+  animation: prize-pop 650ms var(--ease-out) both;
+  transform-origin: var(--pop-origin, center);
+}
 @keyframes prize-pop {
-  from { transform: scale(0.5); opacity: 0; }
-  to { transform: scale(1); opacity: 1; }
+  0% { transform: scale(0.4); opacity: 0; }
+  55% { transform: scale(1.06); opacity: 1; }
+  75% { transform: scale(0.98); }
+  90% { transform: scale(1.01); }
+  100% { transform: scale(1); opacity: 1; }
 }
 .confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
 .confetti i {
@@ -109,11 +143,27 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7cc4ff; outline-offs
   width: 9px;
   height: 15px;
   border-radius: 2px;
-  animation: confetti-fall linear both;
+  animation: confetti-fall cubic-bezier(.25, .46, .45, .94) both;
 }
 @keyframes confetti-fall {
   to { transform: translateY(110vh) rotate(720deg); opacity: 0.4; }
 }
+
+/* ===== Rolling Numbers: 자리별 컬럼이 슬롯처럼 굴러간다 ===== */
+.rolling-number {
+  display: inline-flex;
+  height: 1em;
+  overflow: hidden;
+  vertical-align: baseline;
+  line-height: 1;
+}
+.rolling-digit { display: inline-block; width: 0.62em; text-align: center; }
+.rolling-digit-strip {
+  display: flex;
+  flex-direction: column;
+  transition: transform 600ms var(--ease-out);
+}
+.rolling-digit-strip span { height: 1em; line-height: 1; }
 
 /* ===== 재고 로딩 (스켈레톤) ===== */
 /* 처음 켰을 때 /api/state 응답이 오기 전까지만 보입니다.
@@ -130,7 +180,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7cc4ff; outline-offs
 .skeleton {
   background: linear-gradient(100deg, #e3e8f4 40%, #f7f9ff 50%, #e3e8f4 60%);
   background-size: 200% 100%;
-  animation: skeleton-shimmer 1.2s linear infinite;
+  animation: skeleton-shimmer 1.2s ease-in-out infinite alternate;
 }
 /* 잔여수량 배지 자리 */
 .badge-loading {
@@ -145,7 +195,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7cc4ff; outline-offs
   position: absolute; inset: 0;
   background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,0.45) 50%, transparent 70%);
   background-size: 200% 100%;
-  animation: skeleton-shimmer 1.2s linear infinite;
+  animation: skeleton-shimmer 1.2s ease-in-out infinite alternate;
   pointer-events: none;
 }
 .thumb-loading img { opacity: 0.55; }
@@ -173,20 +223,22 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7cc4ff; outline-offs
   margin-left: 6px;
   background: linear-gradient(100deg, #2c3f73 40%, #46599b 50%, #2c3f73 60%);
   background-size: 200% 100%;
-  animation: skeleton-shimmer 1.2s linear infinite;
+  animation: skeleton-shimmer 1.2s ease-in-out infinite alternate;
 }
 /* 최근 뽑힌 초대장 목록 자리 */
 .recent-skeleton-row {
   height: 20px; border-radius: 6px; margin: 10px 0;
   background: linear-gradient(100deg, #232a40 40%, #333d5c 50%, #232a40 60%);
   background-size: 200% 100%;
-  animation: skeleton-shimmer 1.2s linear infinite;
+  animation: skeleton-shimmer 1.2s ease-in-out infinite alternate;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .bulb-blink, .capsule, .prize-pop { animation: none; }
   .confetti { display: none; }
-  .draw-button { transition: none; }
+  .draw-button, button, .slot-card { transition: none; }
+  button:active:not(:disabled), .slot-card:active { transform: none; }
+  .rolling-digit-strip { transition: none; }
   .skeleton, .thumb-loading::after, .counter-skeleton,
   .recent-skeleton-row, .loading-dots i { animation: none; }
 }

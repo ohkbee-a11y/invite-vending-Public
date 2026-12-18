@@ -228,6 +228,30 @@ function Confetti() {
  * 나중에 배너를 넣을 때 이 컴포넌트 안에 이미지/링크를 넣으면 됩니다.
  * 예: return <a href="..."><img src="/banner.png" alt="..." /></a>;
  */
+/** Rolling Numbers: 자리별 컬럼이 슬롯처럼 굴러가며 숫자가 바뀐다 (stagger 45ms) */
+function RollingNumber({ value }: { value: number }) {
+  const digits = String(Math.max(0, value)).split("");
+  return (
+    <span className="rolling-number" role="img" aria-label={String(value)}>
+      {digits.map((d, i) => (
+        <span key={`${digits.length}-${i}`} className="rolling-digit" aria-hidden="true">
+          <span
+            className="rolling-digit-strip"
+            style={{
+              transform: `translateY(-${Number(d)}em)`,
+              transitionDelay: `${i * 45}ms`,
+            }}
+          >
+            {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+              <span key={n}>{n}</span>
+            ))}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function BannerSlot() {
   return null;
 }
@@ -235,6 +259,7 @@ function BannerSlot() {
 export default function Home() {
   const [state, setState] = useState<StateData | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const [openInfo, setOpenInfo] = useState<ServiceId | null>(null);
   const [drawing, setDrawing] = useState<ServiceId | null>(null);
   const [drawn, setDrawn] = useState<DrawnResult | null>(null);
@@ -243,6 +268,9 @@ export default function Home() {
   // 캡슐이 나오는 뽑기 연출 중인 서비스와, 새로 뽑은 직후의 당첨 연출 여부
   const [rolling, setRolling] = useState<ServiceId | null>(null);
   const [celebrate, setCelebrate] = useState(false);
+  // Shared Element 근사: 누른 슬롯 카드 중심이 화면 중심에서 얼마나 떨어졌는지.
+  // 결과 팝업이 그 지점에서 커지며 등장한다.
+  const [popDelta, setPopDelta] = useState<{ x: number; y: number } | null>(null);
   // 복사한 초대장 값. 이 값과 지금 뽑은 초대장이 같을 때만
   // '가입하러 가기' 버튼이 활성화됩니다. 새 초대장을 뽑으면 자동으로 비활성화돼요.
   const [copiedInvite, setCopiedInvite] = useState<string | null>(null);
@@ -274,14 +302,31 @@ export default function Home() {
   const canRegister = invite?.kind === "ok" && !serialInvalid && !registering;
 
   const refresh = useCallback(async () => {
+    setRefreshing(true);
     try {
-      const res = await fetch("/api/state", { cache: "no-store" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "불러오기 실패");
+      const res = await fetch("/api/state", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setLoadError(
+          typeof data?.error === "string" && data.error
+            ? data.error
+            : "재고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
+        );
+        return;
+      }
       setState(data);
       setLoadError("");
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : "재고를 불러오지 못했어요.");
+      setLoadError(
+        e instanceof Error && e.name === "TimeoutError"
+          ? "재고 불러오기가 오래 걸리고 있어요. 잠시 후 다시 시도해 주세요."
+          : "재고를 불러오지 못했어요. 네트워크 연결을 확인하고 다시 시도해 주세요.",
+      );
+    } finally {
+      setRefreshing(false);
     }
   }, []);
 
@@ -607,7 +652,7 @@ export default function Home() {
           남는 초대장은 넣고, 필요한 건 하루 한 번씩 뽑아가세요.
           {loading && <span className="counter-skeleton" aria-hidden="true" />}
           {state && state.totalDrawn > 0 && (
-            <strong style={styles.counter}> 지금까지 {state.totalDrawn}장!</strong>
+            <strong style={styles.counter}> 지금까지 <RollingNumber value={state.totalDrawn} />장!</strong>
           )}
         </p>
         {state?.demo && (
@@ -619,8 +664,17 @@ export default function Home() {
         {loadError && (
           <>
             <p style={styles.error}>{loadError}</p>
-            <button style={styles.chip} onClick={refresh}>
-              다시 불러오기
+            <button
+              style={{
+                ...styles.chip,
+                opacity: refreshing ? 0.6 : 1,
+                cursor: refreshing ? "wait" : "pointer",
+              }}
+              disabled={refreshing}
+              aria-disabled={refreshing}
+              onClick={refresh}
+            >
+              {refreshing ? "불러오는 중…" : "다시 불러오기"}
             </button>
           </>
         )}
@@ -654,7 +708,7 @@ export default function Home() {
           const drawnToday = !!drawRecord.slots[s.id];
           const soldOut = state !== null && count === 0 && !drawnToday;
           return (
-            <article key={s.id} style={styles.card}>
+            <article key={s.id} className="slot-card" style={styles.card}>
               <div className={`vending-thumb${loading ? " thumb-loading" : ""}`} style={{ ...styles.thumb, background: s.id === "muse" ? "#ffffff" : s.gradient }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={s.icon} alt={`${s.name} 앱 아이콘`} style={styles.thumbIcon} />
@@ -672,15 +726,15 @@ export default function Home() {
                   <span className="skeleton badge-loading" aria-hidden="true" />
                 ) : (
                   <span style={styles.badge}>
-                    {state === null ? "…" : count > 0 ? `${count}회` : "품절"}
+                    {state === null ? "…" : count > 0 ? <><RollingNumber value={count} />회</> : "품절"}
                   </span>
                 )}
               </div>
               <button
-                className={`draw-button${loading ? " button-loading" : ""}`}
+                className={`draw-button${loading ? " button-loading" : ""}${drawing === s.id ? " button-morphing" : ""}`}
                 style={
-                  soldOut || loading
-                    ? undefined // 품절·로딩은 globals.css의 회색 기본 모양
+                  state === null || soldOut
+                    ? undefined // 로딩·불러오기 실패·품절은 globals.css의 회색 기본 모양
                     : ({
                         "--bg": DRAW_COLORS[s.id].bg,
                         "--fg": DRAW_COLORS[s.id].fg,
@@ -689,7 +743,16 @@ export default function Home() {
                 }
                 disabled={state === null || soldOut || drawing !== null}
                 aria-disabled={state === null || soldOut || drawing !== null}
-                onClick={() => handleDraw(s.id)}
+                onClick={(e) => {
+                  const r = e.currentTarget.closest("article")?.getBoundingClientRect();
+                  if (r) {
+                    setPopDelta({
+                      x: r.left + r.width / 2 - window.innerWidth / 2,
+                      y: r.top + r.height / 2 - window.innerHeight / 2,
+                    });
+                  }
+                  handleDraw(s.id);
+                }}
               >
                 {loading ? (
                   <>
@@ -700,8 +763,17 @@ export default function Home() {
                       <i>.</i>
                     </span>
                   </>
+                ) : state === null ? (
+                  "불러오기 실패"
                 ) : drawing === s.id ? (
-                  "뽑는 중…"
+                  <>
+                    <span className="sr-only">뽑는 중</span>
+                    <span className="loading-dots" aria-hidden="true">
+                      <i>.</i>
+                      <i>.</i>
+                      <i>.</i>
+                    </span>
+                  </>
                 ) : drawnToday ? (
                   "뽑은 초대장 보기"
                 ) : soldOut ? (
@@ -903,9 +975,9 @@ export default function Home() {
               </li>
             ))}
           </ul>
-        ) : (
+        ) : state ? (
           <p style={styles.muted}>아직 뽑힌 초대장이 없어요.</p>
-        )}
+        ) : null}
       </section>
 
       {rolling && (
@@ -927,7 +999,22 @@ export default function Home() {
       {drawn && drawnView && showDrawn && !rolling && (
         <div style={{ ...styles.overlay, alignItems: "center", zIndex: 60 }} onClick={() => setShowDrawn(false)}>
           {celebrate && <Confetti />}
-          <div className={celebrate ? "prize-pop" : undefined} style={{ ...styles.sheet, borderRadius: 20, margin: 16, wordBreak: "break-all" }} onClick={(e) => e.stopPropagation()}>
+          <div
+            className={celebrate ? "prize-pop" : undefined}
+            style={{
+              ...styles.sheet,
+              borderRadius: 20,
+              margin: 16,
+              wordBreak: "break-all",
+              borderTop: `4px solid ${DRAW_COLORS[drawn.service].bg}`,
+              ...(celebrate && popDelta
+                ? ({
+                    "--pop-origin": `calc(50% + ${popDelta.x}px) calc(50% + ${popDelta.y}px)`,
+                  } as React.CSSProperties)
+                : {}),
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <h2 style={styles.sectionTitle}>
               {celebrate ? "🎉 " : ""}
               {serviceName(drawn.service)} 초대장을 뽑았어요!
