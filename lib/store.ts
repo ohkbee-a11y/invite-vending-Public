@@ -353,8 +353,15 @@ export async function registerInvite(input: {
 
   if (isDemoMode) {
     const rows = memory();
-    if (rows.some((r) => r.link === link)) {
-      throw new DuplicateInviteError("이미 등록된 초대장이에요.");
+    const existing = rows.find((r) => r.link === link);
+    if (existing) {
+      if ((existing.remaining_uses ?? 0) > 0) {
+        throw new DuplicateInviteError("이미 등록된 초대장이에요.");
+      }
+      existing.remaining_uses = totalUses;
+      existing.total_uses = totalUses;
+      existing.status = "available";
+      return { serial: existing.owner_serial ?? input.serial ?? generateSerial(), isNewSerial: false, totalUses };
     }
     const isNewSerial = !input.serial;
     const serial = input.serial ?? generateSerial();
@@ -377,12 +384,21 @@ export async function registerInvite(input: {
 
   const { data: dup, error: dupError } = await db()
     .from("invites")
-    .select("id")
+    .select("id, remaining_uses, owner_serial")
     .eq("link", link)
     .limit(1);
   if (dupError) throw dupError;
   if (dup && dup.length > 0) {
-    throw new DuplicateInviteError("이미 등록된 초대장이에요.");
+    const existing = dup[0];
+    if ((existing.remaining_uses ?? 0) > 0) {
+      throw new DuplicateInviteError("이미 등록된 초대장이에요.");
+    }
+    const { error: rechargeError } = await db()
+      .from("invites")
+      .update({ remaining_uses: totalUses, total_uses: totalUses, status: "available" })
+      .eq("id", existing.id);
+    if (rechargeError) throw rechargeError;
+    return { serial: existing.owner_serial ?? input.serial ?? generateSerial(), isNewSerial: false, totalUses };
   }
 
   const isNewSerial = !input.serial;
