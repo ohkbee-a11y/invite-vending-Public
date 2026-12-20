@@ -791,7 +791,7 @@ export default function Home() {
                   <span className="skeleton badge-loading" aria-hidden="true" />
                 ) : (
                   <span style={styles.badge}>
-                    {state === null ? "…" : count > 0 ? <><RollingNumber value={count} />회</> : "품절"}
+                    {state === null ? "…" : count > 0 ? <>뽑기 <RollingNumber value={count} />회 남음</> : "품절"}
                   </span>
                 )}
               </div>
