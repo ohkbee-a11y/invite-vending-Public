@@ -683,14 +683,33 @@ export default function Home() {
       <header style={styles.header}>
         <h1 style={styles.title}>AI비서 초대장 품앗이 자판기</h1>
         {state && state.recent.length > 0 && (() => {
-          const r = state.recent[0];
-          const diff = Date.now() - new Date(r.drawn_at).getTime();
-          if (diff > 7 * 24 * 3600 * 1000) return null;
-          const mins = Math.floor(diff / 60000);
-          const when = mins < 1 ? "방금" : mins < 60 ? `${mins}분 전` : mins < 1440 ? `${Math.floor(mins / 60)}시간 전` : `${Math.floor(mins / 1440)}일 전`;
+          const items = state.recent
+            .filter((r) => Date.now() - new Date(r.drawn_at).getTime() <= 7 * 24 * 3600 * 1000)
+            .slice(0, 5)
+            .map((r) => {
+              const mins = Math.floor((Date.now() - new Date(r.drawn_at).getTime()) / 60000);
+              const when = mins < 1 ? "방금" : mins < 60 ? `${mins}분 전` : mins < 1440 ? `${Math.floor(mins / 60)}시간 전` : `${Math.floor(mins / 1440)}일 전`;
+              return `${when} ${serviceName(r.service)} 초대장 1개가 뽑혔어요`;
+            });
+          if (items.length === 0) return null;
+          const line = (hidden: boolean) => (
+            <span className={hidden ? "activity-copy activity-copy-dup" : "activity-copy"} aria-hidden={hidden || undefined}>
+              {items.map((t, i) => (
+                <span key={i} className="activity-item">
+                  <span style={{ color: "#4ade80" }}>●</span> {t}
+                </span>
+              ))}
+            </span>
+          );
           return (
-            <p style={{ fontSize: 13, opacity: 0.85, margin: "4px 0 0" }}>
-              <span style={{ color: "#4ade80" }}>●</span> {when} · {serviceName(r.service)} 초대장 1개가 뽑혔어요
+            <p className="activity-marquee" style={{ fontSize: 13, opacity: 0.85, margin: "4px 0 0" }}>
+              <span
+                className="activity-track"
+                style={{ animationDuration: `${Math.max(20, items.length * 10)}s` }}
+              >
+                {line(false)}
+                {line(true)}
+              </span>
             </p>
           );
         })()}

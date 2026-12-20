@@ -233,6 +233,27 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7cc4ff; outline-offs
   animation: skeleton-shimmer 1.2s ease-in-out infinite alternate;
 }
 
+/* ===== 제목 아래 최근 활동 전광판 ===== */
+.activity-marquee {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+.activity-track {
+  display: inline-flex;
+  white-space: nowrap;
+  animation: activity-scroll linear infinite;
+  will-change: transform;
+}
+.activity-copy { display: inline-flex; }
+.activity-item { padding-right: 28px; }
+.activity-marquee:hover .activity-track,
+.activity-marquee:active .activity-track { animation-play-state: paused; }
+@keyframes activity-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bulb-blink, .capsule, .prize-pop { animation: none; }
   .confetti { display: none; }
@@ -241,4 +262,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7cc4ff; outline-offs
   .rolling-digit-strip { transition: none; }
   .skeleton, .thumb-loading::after, .counter-skeleton,
   .recent-skeleton-row, .loading-dots i { animation: none; }
+  .activity-track { animation: none; flex-wrap: wrap; white-space: normal; }
+  .activity-copy-dup { display: none; }
+  .activity-marquee { -webkit-mask-image: none; mask-image: none; }
 }
