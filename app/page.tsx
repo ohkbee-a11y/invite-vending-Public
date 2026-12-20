@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BENEFITS_CHECKED_ON,
   DRAW_LIMITS,
@@ -330,6 +330,32 @@ export default function Home() {
     }
   }, []);
 
+  const [pullY, setPullY] = useState(0);
+  const pullStart = useRef<number | null>(null);
+  useEffect(() => {
+    const onStart = (e: TouchEvent) => {
+      pullStart.current = window.scrollY <= 0 ? e.touches[0].clientY : null;
+    };
+    const onMove = (e: TouchEvent) => {
+      if (pullStart.current == null) return;
+      const dy = e.touches[0].clientY - pullStart.current;
+      if (dy > 0) setPullY(Math.min(dy * 0.5, 80));
+    };
+    const onEnd = () => {
+      if (pullY > 50) refresh();
+      pullStart.current = null;
+      setPullY(0);
+    };
+    window.addEventListener("touchstart", onStart, { passive: true });
+    window.addEventListener("touchmove", onMove, { passive: true });
+    window.addEventListener("touchend", onEnd);
+    return () => {
+      window.removeEventListener("touchstart", onStart);
+      window.removeEventListener("touchmove", onMove);
+      window.removeEventListener("touchend", onEnd);
+    };
+  }, [pullY, refresh]);
+
   useEffect(() => {
     refresh();
     setDrawRecord(loadDrawRecord());
@@ -643,11 +669,31 @@ export default function Home() {
 
   return (
     <main style={styles.main}>
+      {pullY > 0 && (
+        <div style={{ textAlign: "center", height: pullY, overflow: "hidden", fontSize: 13, opacity: 0.8 }}>
+          {pullY > 50 ? "놓으면 새로고침" : "아래로 당겨 새로고침"}
+        </div>
+      )}
+      {refreshing && pullY === 0 && (
+        <div style={{ textAlign: "center", fontSize: 13, opacity: 0.8 }}>새로고침 중…</div>
+      )}
       {/* ===== 상단 배너 영역 (나중에 배너 삽입 예정) ===== */}
       <BannerSlot />
 
       <header style={styles.header}>
         <h1 style={styles.title}>AI비서 초대장 품앗이 자판기</h1>
+        {state && state.recent.length > 0 && (() => {
+          const r = state.recent[0];
+          const diff = Date.now() - new Date(r.drawn_at).getTime();
+          if (diff > 7 * 24 * 3600 * 1000) return null;
+          const mins = Math.floor(diff / 60000);
+          const when = mins < 1 ? "방금" : mins < 60 ? `${mins}분 전` : mins < 1440 ? `${Math.floor(mins / 60)}시간 전` : `${Math.floor(mins / 1440)}일 전`;
+          return (
+            <p style={{ fontSize: 13, opacity: 0.85, margin: "4px 0 0" }}>
+              <span style={{ color: "#4ade80" }}>●</span> {when} · {serviceName(r.service)} 초대장 1개가 뽑혔어요
+            </p>
+          );
+        })()}
         <p style={styles.subtitle}>
           남는 초대장은 넣고, 필요한 건 하루 한 번씩 뽑아가세요.
           {loading && <span className="counter-skeleton" aria-hidden="true" />}
