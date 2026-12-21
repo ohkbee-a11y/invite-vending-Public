@@ -14,7 +14,7 @@ export interface ServiceInfo {
 }
 
 /** 초대 베네핏을 마지막으로 확인한 날짜. 베네핏 내용을 고치면 함께 바꿔 주세요. */
-export const BENEFITS_CHECKED_ON = "2026-12-17";
+export const BENEFITS_CHECKED_ON = "2026-12-21";
 
 export const SERVICES: ServiceInfo[] = [
   {
@@ -38,7 +38,7 @@ export const SERVICES: ServiceInfo[] = [
     description:
       "네이버 AI 에이전트. 네이버 쇼핑·예약·지도·캘린더를 연결해요.",
     benefits: [
-      "1회용 초대 링크로 가입을 완료하면 초대한 사람(조건에 따라 양쪽 모두)이 사용량 초기화 티켓 1장을 받아요.",
+      "초대 링크 하나로 최대 10명까지 초대할 수 있어요. 친구가 가입할 때마다 초대한 사람이 사용량 초기화 쿠폰 1장과 Npay 2,000원을 받아요.",
       "대기 없이 즉시 시작할 수 있어요.",
     ],
     gradient: "linear-gradient(135deg,#03c75a,#7ee2a8)",
@@ -88,7 +88,7 @@ export const MUSE_JOIN_URL = "https://muse.ai/join";
  */
 export const DEFAULT_USES: Record<ServiceId, number> = {
   muse: 20, // 뮤즈 코드
-  bird: 1,
+  bird: 10, // 링크 하나로 최대 10명 초대 (2026-12-21 확인)
   keyring: 1, // 확인 가능한 기본값 없음
   pickle: 5,
   vooy: 1, // 확인 가능한 기본값 없음
