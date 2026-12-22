@@ -122,6 +122,17 @@ function getDrawnInviteView(drawn: DrawnResult): DrawnInviteView {
     };
   }
   const raw = (drawn.code ?? drawn.link).trim();
+  // 버드·부이는 코드 입력칸이 없어 초대 링크로 들어가야만 연결됩니다.
+  // 코드만 저장된 기존 재고도 표시 단계에서 링크로 복원합니다 (2026-12-23).
+  if (drawn.service === "bird" && /^BIRD-[A-Za-z0-9_-]+$/i.test(raw)) {
+    const url = `https://bird.naver.com/invite/${raw.toUpperCase()}`;
+    return { kind: "link", value: url, copyValue: url, joinUrl: url };
+  }
+  if (drawn.service === "vooy" && /^VY-[A-Za-z0-9-]+$/i.test(raw)) {
+    const code = raw.toUpperCase();
+    const url = `https://link.vooy.com/invite?invite_code=${code}&fallback_desktop=${encodeURIComponent(`https://app.vooy.com/invite/${code}`)}`;
+    return { kind: "link", value: url, copyValue: url, joinUrl: url };
+  }
   if (isHttpUrl(raw)) {
     return { kind: "link", value: raw, copyValue: raw, joinUrl: raw };
   }
