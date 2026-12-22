@@ -289,6 +289,7 @@ export default function Home() {
     service: ServiceId;
   } | null>(null);
   const [mySerial, setMySerial] = useState("");
+  const [promoCopied, setPromoCopied] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
   const [showBirdPopup, setShowBirdPopup] = useState(false);
 
@@ -879,6 +880,48 @@ export default function Home() {
         </div>
       </section>
 
+      <section style={styles.panel}>
+        <h2 style={styles.sectionTitle}>📣 자판기 홍보하기</h2>
+        <p style={styles.muted}>
+          내 초대장을 한 번에 홍보하세요! 아래 문구를 복사해서 스레드·카톡·커뮤니티에 붙여넣으면 돼요.
+        </p>
+        <p style={styles.promoText}>
+          {`AI 초대장 뽑아 쓰는 자판기 만들었어! ${SERVICES.filter(
+            (s) => (state?.counts[s.id] ?? 0) > 0,
+          )
+            .map((s) => s.name)
+            .join("·")} 초대장 넣어뒀으니까 필요하면 뽑아가고, 남는 초대장 있으면 넣어줘 🎰${
+            Date.now() <= BIRD_EVENT_END
+              ? " 버드는 24일까지 친구 초대하면 양쪽 다 Npay 2,000포인트 준대!"
+              : ""
+          } https://invite-vending-public.vercel.app`}
+        </p>
+        <button
+          style={styles.primaryButton}
+          onClick={async () => {
+            const inStock = SERVICES.filter(
+              (s) => (state?.counts[s.id] ?? 0) > 0,
+            )
+              .map((s) => s.name)
+              .join("·");
+            const text = `AI 초대장 뽑아 쓰는 자판기 만들었어! ${inStock} 초대장 넣어뒀으니까 필요하면 뽑아가고, 남는 초대장 있으면 넣어줘 🎰${
+              Date.now() <= BIRD_EVENT_END
+                ? " 버드는 24일까지 친구 초대하면 양쪽 다 Npay 2,000포인트 준대!"
+                : ""
+            } https://invite-vending-public.vercel.app`;
+            try {
+              await navigator.clipboard.writeText(text);
+              setPromoCopied(true);
+              setTimeout(() => setPromoCopied(false), 2000);
+            } catch {
+              setPromoCopied(false);
+            }
+          }}
+        >
+          {promoCopied ? "복사됐어요! ✓" : "홍보 문구 복사하기"}
+        </button>
+      </section>
+
       {drawn && drawnView && (
         <section style={styles.drawnBox}>
           <h2 style={styles.sectionTitle}>
@@ -1405,6 +1448,17 @@ const styles: Record<string, React.CSSProperties> = {
   },
   sectionTitle: { fontSize: 20, fontWeight: 800, marginBottom: 8 },
   muted: { color: "#b9c0d4", lineHeight: 1.6, fontSize: 15, marginBottom: 8 },
+  promoText: {
+    background: "#0e1220",
+    border: "1px dashed #4a5f9e",
+    borderRadius: 12,
+    padding: 14,
+    lineHeight: 1.7,
+    fontSize: 15,
+    color: "#eef1f8",
+    marginBottom: 10,
+    wordBreak: "break-all",
+  },
   fieldLabel: { display: "block", fontWeight: 700, fontSize: 15, marginTop: 8 },
   input: {
     width: "100%",
