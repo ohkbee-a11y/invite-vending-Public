@@ -807,7 +807,18 @@ export default function Home() {
                 <h2 style={styles.cardName}>
                   {s.name}
                   {s.id === "bird" && Date.now() <= BIRD_EVENT_END && (
-                    <span style={{ ...styles.badge, marginLeft: 6, background: "#ff5c8a", color: "#fff" }}>
+                    <span
+                      style={{
+                        ...styles.badge,
+                        marginLeft: 6,
+                        background: "#ff5c8a",
+                        color: "#fff",
+                        whiteSpace: "nowrap",
+                        fontSize: 11,
+                        padding: "2px 7px",
+                        verticalAlign: "middle",
+                      }}
+                    >
                       🎄 +2,000P
                     </span>
                   )}
@@ -1300,8 +1311,9 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: 6,
     margin: "8px 0",
+    flexWrap: "wrap",
   },
   badge: {
     padding: "2px 10px",
@@ -1310,6 +1322,7 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#1a1400",
     fontSize: 13,
     fontWeight: 800,
+    whiteSpace: "nowrap",
   },
   insertCard: {
     border: "2px dashed #4a5f9e",
