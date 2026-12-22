@@ -802,27 +802,12 @@ export default function Home() {
                 >
                   ?
                 </button>
+                {s.id === "bird" && Date.now() <= BIRD_EVENT_END && (
+                  <span style={styles.eventSticker}>EVENT 🎄 +2,000P</span>
+                )}
               </div>
               <div style={styles.nameRow}>
-                <h2 style={styles.cardName}>
-                  {s.name}
-                  {s.id === "bird" && Date.now() <= BIRD_EVENT_END && (
-                    <span
-                      style={{
-                        ...styles.badge,
-                        marginLeft: 6,
-                        background: "#ff5c8a",
-                        color: "#fff",
-                        whiteSpace: "nowrap",
-                        fontSize: 11,
-                        padding: "2px 7px",
-                        verticalAlign: "middle",
-                      }}
-                    >
-                      🎄 +2,000P
-                    </span>
-                  )}
-                </h2>
+                <h2 style={styles.cardName}>{s.name}</h2>
                 {loading ? (
                   <span className="skeleton badge-loading" aria-hidden="true" />
                 ) : (
@@ -1354,6 +1339,23 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
+  },
+  eventSticker: {
+    position: "absolute",
+    top: 8,
+    left: 8,
+    transform: "rotate(-6deg)",
+    background: "#ff5c8a",
+    color: "#fff",
+    fontSize: 11,
+    fontWeight: 900,
+    letterSpacing: 0.3,
+    padding: "3px 8px",
+    borderRadius: 999,
+    border: "2px solid #fff",
+    boxShadow: "0 2px 6px rgba(0,0,0,0.25)",
+    whiteSpace: "nowrap",
+    zIndex: 2,
   },
   thumbIcon: {
     width: "100%",
