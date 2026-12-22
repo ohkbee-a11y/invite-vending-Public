@@ -128,6 +128,8 @@ export default function AdminPage() {
   const [sort, setSort] = useState<Sort>("oldest");
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  // 브라우저 confirm 창은 자동화 환경에서 취소돼 버려, 두 번 눌러 확인하는 방식으로 바꿨습니다.
+  const [pendingConfirm, setPendingConfirm] = useState<string | null>(null);
 
   async function callAdmin(
     payload: Record<string, unknown>,
@@ -274,7 +276,13 @@ export default function AdminPage() {
           (after < row.min ? ` (최소 ${row.min}회보다 부족)` : ""),
       );
     }
-    if (!window.confirm(lines.join("\n"))) return;
+    const confirmKey = `delete:${targets.map((item) => item.id).join(",")}`;
+    if (pendingConfirm !== confirmKey) {
+      setPendingConfirm(confirmKey);
+      setNotice(`${lines.join(" ")} 정말 삭제하려면 같은 버튼을 한 번 더 눌러 주세요.`);
+      return;
+    }
+    setPendingConfirm(null);
     void callAdmin(
       { action: "delete", ids: targets.map((item) => item.id) },
       ({ deleted = 0 }) =>
@@ -285,13 +293,14 @@ export default function AdminPage() {
   }
 
   function applyUses(item: AdminItem, remainingUses: number) {
-    if (
-      remainingUses === 0 &&
-      !window.confirm(
-        `${serviceName(item.service)} 초대장(${item.masked_link})의 남은 횟수를 0으로 바꿀까요? 더 이상 뽑히지 않아요.`,
-      )
-    )
+    if (remainingUses === 0 && pendingConfirm !== `zero:${item.id}`) {
+      setPendingConfirm(`zero:${item.id}`);
+      setNotice(
+        `${serviceName(item.service)} 초대장(${item.masked_link})의 남은 횟수를 0으로 바꿀까요? 더 이상 뽑히지 않아요. 정말 바꾸려면 한 번 더 눌러 주세요.`,
+      );
       return;
+    }
+    setPendingConfirm(null);
     setEdits(({ [item.id]: _, ...rest }) => rest);
     void callAdmin(
       {
