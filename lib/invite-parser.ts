@@ -216,6 +216,19 @@ export function analyzeInvite(
       homeOnly ??= service;
       continue;
     }
+    // 공유 추적 파라미터(share_id 등)는 복사할 때마다 달라져 같은 링크가
+    // 중복 등록되므로 저장 전에 걷어냅니다 (2026-12-22 키링 중복 확인).
+    for (const key of [...url.searchParams.keys()]) {
+      if (
+        /^(share_id|share_channel|share|ref_src|fbclid|gclid|igsh|si)$/i.test(
+          key,
+        ) ||
+        /^utm_/i.test(key)
+      ) {
+        url.searchParams.delete(key);
+      }
+    }
+    url.hash = "";
     return { kind: "ok", service, link: url.toString() };
   }
 
