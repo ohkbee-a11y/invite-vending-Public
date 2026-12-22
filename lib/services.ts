@@ -121,7 +121,7 @@ export const DRAW_LIMITS = {
 } as const;
 
 /** 서로 다른 IP에서 이 수만큼 '등록 안 됨' 신고가 쌓이면 초대장을 폐기합니다. */
-export const REPORTS_TO_DISCARD = 3;
+export const REPORTS_TO_DISCARD = 2;
 
 export interface AttemptWindow {
   ms: number;
