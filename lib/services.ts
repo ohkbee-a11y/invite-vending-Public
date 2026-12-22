@@ -87,7 +87,7 @@ export const MUSE_JOIN_URL = "https://muse.ai/join";
  * 실제 정책이 바뀌면 여기 숫자만 고치면 됩니다.
  */
 export const DEFAULT_USES: Record<ServiceId, number> = {
-  muse: 20, // 뮤즈 코드
+  muse: 30, // 뮤즈 코드 하나로 30명 초대 (2026-12-23 확인)
   bird: 10, // 링크 하나로 최대 10명 초대 (2026-12-21 확인)
   keyring: 3, // 링크 하나로 3명 초대 (2026-12-22 확인)
   pickle: 5,
