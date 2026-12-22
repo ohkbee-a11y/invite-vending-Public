@@ -286,6 +286,7 @@ export default function Home() {
     service: ServiceId;
   } | null>(null);
   const [mySerial, setMySerial] = useState("");
+  const [shareCopied, setShareCopied] = useState(false);
 
   const [statusSerial, setStatusSerial] = useState("");
   const [statusItems, setStatusItems] = useState<StatusItem[] | null>(null);
@@ -974,6 +975,29 @@ export default function Home() {
             >
               일련번호 복사
             </button>
+            <button
+              style={{ ...styles.primaryButton, width: "100%", marginTop: 8 }}
+              onClick={async () => {
+                const url = "https://invite-vending-public.vercel.app";
+                const text = `AI 초대장 뽑아 쓰는 자판기에 ${serviceName(registered.service)} 초대장을 넣어뒀어요! 필요하면 뽑아가고, 남는 초대장 있으면 넣어줘 🎰`;
+                if (navigator.share) {
+                  try {
+                    await navigator.share({ title: "AI비서 초대장 품앗이 자판기", text, url });
+                    return;
+                  } catch {}
+                }
+                try {
+                  await navigator.clipboard?.writeText(`${text} ${url}`);
+                  setShareCopied(true);
+                  setTimeout(() => setShareCopied(false), 2000);
+                } catch {}
+              }}
+            >
+              {shareCopied ? "공유 문구가 복사됐어요!" : "친구에게 공유하기"}
+            </button>
+            <p style={styles.muted}>
+              공유하면 내 초대장이 더 빨리 뽑혀요.
+            </p>
           </div>
         )}
       </section>
