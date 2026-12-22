@@ -160,16 +160,27 @@ function museCodeFromText(
   return { maybe };
 }
 
-/** 문구 안의 BIRD-/VY- 코드. 'bird-like' 같은 일반 단어는 제외합니다. */
+/**
+ * 문구 안의 BIRD-/VY- 코드. 'bird-like' 같은 일반 단어는 제외합니다.
+ * 버드·부이는 코드 입력칸이 없어 링크로 들어가야 하므로, 코드만 받은 경우에도
+ * 저장값은 초대 링크 형태로 통일합니다 (2026-12-23).
+ */
 function prefixedCode(
   text: string,
 ): { service: "bird" | "vooy"; link: string } | null {
   for (const m of text.matchAll(
     /(?<![A-Za-z0-9_-])(BIRD|VY)[-_]([A-Za-z0-9][A-Za-z0-9_-]*)/gi,
   )) {
-    const [link, prefix, body] = m;
+    const [, prefix, body] = m;
     if (/\d/.test(body) || body === body.toUpperCase()) {
-      return { service: prefix.toUpperCase() === "VY" ? "vooy" : "bird", link };
+      const code = `${prefix.toUpperCase()}-${body.toUpperCase()}`;
+      if (prefix.toUpperCase() === "VY") {
+        return {
+          service: "vooy",
+          link: `https://link.vooy.com/invite?invite_code=${code}&fallback_desktop=${encodeURIComponent(`https://app.vooy.com/invite/${code}`)}`,
+        };
+      }
+      return { service: "bird", link: `https://bird.naver.com/invite/${code}` };
     }
   }
   return null;
@@ -206,12 +217,14 @@ export function analyzeInvite(
       if (code) return { kind: "ok", service, link: code };
       continue;
     }
-    // 같은 서비스의 코드가 있으면 안내 페이지 주소보다 코드를 저장합니다.
-    const code =
-      textCode?.service === service
-        ? textCode
-        : prefixedCode(`${url.pathname} ${url.search}`.replace(/[/=&?]/g, " "));
-    if (code?.service === service) return { kind: "ok", ...code };
+    // 넣은 링크는 코드만 뽑지 않고 링크 그대로 저장합니다 (2026-12-23).
+    // 주소 안에 코드가 없고 문구에만 코드가 있으면 그 코드의 초대 링크를 씁니다.
+    const urlCode = prefixedCode(
+      `${url.pathname} ${url.search}`.replace(/[/=&?]/g, " "),
+    );
+    if (!urlCode && textCode?.service === service) {
+      return { kind: "ok", ...textCode };
+    }
     if (url.pathname === "/" && !url.search && !url.hash) {
       homeOnly ??= service;
       continue;

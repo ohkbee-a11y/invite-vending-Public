@@ -343,6 +343,25 @@ export async function getState(): Promise<{
   };
 }
 
+/**
+ * 같은 초대장이 코드 형태(BIRD-…)와 링크 형태로 따로 등록되지 않도록
+ * 중복 확인에 쓸 값들을 만듭니다. 기존 재고는 코드 형태로 저장돼 있습니다.
+ */
+function inviteLinkVariants(link: string): string[] {
+  const variants = new Set([link]);
+  const m = link.match(/(?<![A-Za-z0-9_-])(BIRD|VY)[-_]([A-Za-z0-9][A-Za-z0-9_-]*)/i);
+  if (m) {
+    const code = `${m[1].toUpperCase()}-${m[2].toUpperCase()}`;
+    variants.add(code);
+    variants.add(
+      m[1].toUpperCase() === "VY"
+        ? `https://link.vooy.com/invite?invite_code=${code}&fallback_desktop=${encodeURIComponent(`https://app.vooy.com/invite/${code}`)}`
+        : `https://bird.naver.com/invite/${code}`,
+    );
+  }
+  return [...variants];
+}
+
 export async function registerInvite(input: {
   service: ServiceId;
   link: string;
@@ -350,14 +369,16 @@ export async function registerInvite(input: {
 }): Promise<{ serial: string; isNewSerial: boolean; totalUses: number }> {
   const link = input.link.trim();
   const totalUses = DEFAULT_USES[input.service];
+  const variants = inviteLinkVariants(link);
 
   if (isDemoMode) {
     const rows = memory();
-    const existing = rows.find((r) => r.link === link);
+    const existing = rows.find((r) => variants.includes(r.link));
     if (existing) {
       if ((existing.remaining_uses ?? 0) > 0) {
         throw new DuplicateInviteError("이미 등록된 초대장이에요.");
       }
+      existing.link = link;
       existing.remaining_uses = totalUses;
       existing.total_uses = totalUses;
       existing.status = "available";
@@ -385,7 +406,7 @@ export async function registerInvite(input: {
   const { data: dup, error: dupError } = await db()
     .from("invites")
     .select("id, remaining_uses, owner_serial")
-    .eq("link", link)
+    .in("link", variants)
     .limit(1);
   if (dupError) throw dupError;
   if (dup && dup.length > 0) {
@@ -395,7 +416,7 @@ export async function registerInvite(input: {
     }
     const { error: rechargeError } = await db()
       .from("invites")
-      .update({ remaining_uses: totalUses, total_uses: totalUses, status: "available" })
+      .update({ link, remaining_uses: totalUses, total_uses: totalUses, status: "available" })
       .eq("id", existing.id);
     if (rechargeError) throw rechargeError;
     return { serial: existing.owner_serial ?? input.serial ?? generateSerial(), isNewSerial: false, totalUses };
