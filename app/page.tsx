@@ -37,6 +37,9 @@ interface StatusItem {
 const SERIAL_KEY = "invite-vending-serial";
 const DRAW_KEY = "invite-vending-draws";
 const DRAWN_KEY = "invite-vending-last-drawn";
+const BIRD_POPUP_KEY = "invite-vending-bird-popup-hide";
+// 버드 크리스마스 이벤트 종료: 2026-12-24 23:59 KST
+const BIRD_EVENT_END = Date.UTC(2026, 11, 24, 14, 59, 59);
 
 interface DrawRecord {
   date: string;
@@ -287,6 +290,7 @@ export default function Home() {
   } | null>(null);
   const [mySerial, setMySerial] = useState("");
   const [shareCopied, setShareCopied] = useState(false);
+  const [showBirdPopup, setShowBirdPopup] = useState(false);
 
   const [statusSerial, setStatusSerial] = useState("");
   const [statusItems, setStatusItems] = useState<StatusItem[] | null>(null);
@@ -356,6 +360,19 @@ export default function Home() {
       window.removeEventListener("touchend", onEnd);
     };
   }, [pullY, refresh]);
+
+  // 버드 크리스마스 이벤트 팝업: 이벤트 기간 중, 재고 있고, 오늘 버드를 뽑지 않았고,
+  // "오늘 하루 보지 않기"를 누르지 않았을 때만 진입 초반에 한 번 띄웁니다.
+  useEffect(() => {
+    if (!state || Date.now() > BIRD_EVENT_END) return;
+    if ((state.counts.bird ?? 0) <= 0) return;
+    if (loadDrawRecord().slots.bird) return;
+    try {
+      if (localStorage.getItem(BIRD_POPUP_KEY) === todayKey()) return;
+    } catch {}
+    const t = setTimeout(() => setShowBirdPopup(true), 800);
+    return () => clearTimeout(t);
+  }, [state]);
 
   useEffect(() => {
     refresh();
@@ -787,7 +804,14 @@ export default function Home() {
                 </button>
               </div>
               <div style={styles.nameRow}>
-                <h2 style={styles.cardName}>{s.name}</h2>
+                <h2 style={styles.cardName}>
+                  {s.name}
+                  {s.id === "bird" && Date.now() <= BIRD_EVENT_END && (
+                    <span style={{ ...styles.badge, marginLeft: 6, background: "#ff5c8a", color: "#fff" }}>
+                      🎄 +2,000P
+                    </span>
+                  )}
+                </h2>
                 {loading ? (
                   <span className="skeleton badge-loading" aria-hidden="true" />
                 ) : (
@@ -1068,6 +1092,70 @@ export default function Home() {
           <p style={styles.muted}>아직 뽑힌 초대장이 없어요.</p>
         ) : null}
       </section>
+
+      {showBirdPopup && !rolling && !showDrawn && (
+        <div
+          style={{ ...styles.overlay, alignItems: "center", zIndex: 65 }}
+          onClick={() => setShowBirdPopup(false)}
+        >
+          <div
+            className="prize-pop"
+            style={{ ...styles.sheet, borderRadius: 20, margin: 16, textAlign: "center" }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-label="버드 크리스마스 이벤트"
+          >
+            <p style={{ fontSize: 40, margin: "4px 0" }} aria-hidden="true">🎄</p>
+            <h2 style={{ margin: "0 0 8px", fontSize: 22 }}>
+              버드 뽑고 네이버페이 2,000P 받자!
+            </h2>
+            <p style={{ margin: "0 0 6px", lineHeight: 1.55 }}>
+              버드 초대 링크로 가입하고 프로필까지 저장하면
+              <br />
+              나도, 초대한 사람도 각각 네이버페이 2,000P 지급! 🎁
+            </p>
+            <p style={{ ...styles.muted, margin: "0 0 14px" }}>
+              12월 24일까지 · 12월 25일 오전 일괄 지급 · 재원 소진 시 조기 종료
+              <br />
+              버드 주최 이벤트예요. 자판기는 초대 링크를 연결만 해요.
+            </p>
+            <button
+              style={{ ...styles.primaryButton, width: "100%" }}
+              onClick={() => {
+                setShowBirdPopup(false);
+                handleDraw("bird");
+              }}
+            >
+              버드 초대장 뽑기
+            </button>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                marginTop: 12,
+              }}
+            >
+              <button
+                style={{ background: "none", border: "none", color: "#9aa3b8", fontSize: 14, cursor: "pointer", padding: 4 }}
+                onClick={() => {
+                  try {
+                    localStorage.setItem(BIRD_POPUP_KEY, todayKey());
+                  } catch {}
+                  setShowBirdPopup(false);
+                }}
+              >
+                오늘 하루 보지 않기
+              </button>
+              <button
+                style={{ background: "none", border: "none", color: "#9aa3b8", fontSize: 14, cursor: "pointer", padding: 4 }}
+                onClick={() => setShowBirdPopup(false)}
+              >
+                다음에 받을게요
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {rolling && (
         <div style={{ ...styles.overlay, alignItems: "center", zIndex: 70 }} role="status">
