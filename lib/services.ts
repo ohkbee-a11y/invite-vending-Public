@@ -89,7 +89,7 @@ export const MUSE_JOIN_URL = "https://muse.ai/join";
 export const DEFAULT_USES: Record<ServiceId, number> = {
   muse: 20, // 뮤즈 코드
   bird: 10, // 링크 하나로 최대 10명 초대 (2026-12-21 확인)
-  keyring: 1, // 확인 가능한 기본값 없음
+  keyring: 3, // 링크 하나로 3명 초대 (2026-12-22 확인)
   pickle: 5,
   vooy: 3, // 링크 하나로 3명 초대 (2026-12-22 확인)
 };
